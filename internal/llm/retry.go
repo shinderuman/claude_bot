@@ -10,7 +10,7 @@ import (
 	"claude_bot/internal/llm/provider"
 )
 
-type ErrorNotifierFunc func(message, details string)
+type ErrorNotifierFunc func(message, details, requestPayload string)
 
 const maxRetryDelay = time.Minute
 
@@ -25,7 +25,8 @@ func (c *Client) notifyGenerationError(operation string, err error, payload stri
 
 	if payload != "" && c.provider.IsBadRequest(err) {
 		log.Printf("LLMリクエスト: %s", payload)
-		details = fmt.Sprintf("%s\n\n[Request Payload]\n%s", details, payload)
+	} else {
+		payload = ""
 	}
 
 	if errorNotifier != nil {
@@ -35,7 +36,7 @@ func (c *Client) notifyGenerationError(operation string, err error, payload stri
 			if errors.As(err, &titled) {
 				title = titled.NotificationTitle()
 			}
-			go errorNotifier(title, details)
+			go errorNotifier(title, details, payload)
 		} else {
 			log.Printf("LLM 429通知省略: 通知間隔内")
 		}

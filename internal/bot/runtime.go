@@ -27,11 +27,17 @@ func (b *Bot) Run(ctx context.Context) error {
 	b.config.URLBlacklist = blacklist
 
 	if b.config.SlackErrorChannelID != "" {
-		notifier := func(msg, details string) {
-			_ = b.slackClient.PostErrorMessage(ctx, fmt.Sprintf("⚠️ %s\n```\n%s\n```", msg, details))
+		postError := func(title, details string) error {
+			return b.slackClient.PostErrorMessage(ctx, fmt.Sprintf("%s\n```\n%s\n```", title, details))
 		}
-		llm.SetErrorNotifier(notifier)
-		mastodon.SetErrorNotifier(notifier)
+		llm.SetErrorNotifier(func(title, details, payload string) {
+			if err := postError("⚠️ "+title, details); err == nil && payload != "" {
+				_ = postError("[Request Payload]", payload)
+			}
+		})
+		mastodon.SetErrorNotifier(func(title, details string) {
+			_ = postError("⚠️ "+title, details)
+		})
 	}
 
 	instanceID, _, err := discovery.GetMyPosition(ctx, b.config.BotUsername)

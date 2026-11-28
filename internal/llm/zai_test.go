@@ -27,10 +27,10 @@ func TestZAIErrorNotificationTitle(t *testing.T) {
 		{name: "other endpoint", baseURL: "https://other.test", code: "1301", status: http.StatusBadRequest, wantTitle: "LLM生成エラー"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			type alert struct{ title, details string }
+			type alert struct{ title, details, payload string }
 			alerts := make(chan alert, 1)
 			previousNotifier := errorNotifier
-			SetErrorNotifier(func(title, details string) { alerts <- alert{title, details} })
+			SetErrorNotifier(func(title, details, payload string) { alerts <- alert{title, details, payload} })
 			t.Cleanup(func() { SetErrorNotifier(previousNotifier) })
 
 			body := `{"type":"error","error":{"message":"request failed"}}`
@@ -64,13 +64,14 @@ func TestZAIErrorNotificationTitle(t *testing.T) {
 			}
 			wantDetails := fmt.Sprintf("%s失敗: POST %q: %d %s (Request-ID: request-123) %s",
 				operation, tt.baseURL+"/v1/messages", tt.status, http.StatusText(tt.status), body)
+			var wantPayload string
 			if tt.status == http.StatusBadRequest {
-				wantDetails += "\n\n[Request Payload]\n" + string(payload)
+				wantPayload = string(payload)
 			}
 			select {
 			case got := <-alerts:
-				if got.title != tt.wantTitle || got.details != wantDetails {
-					t.Fatalf("alert = %q, %q, want %q, %q", got.title, got.details, tt.wantTitle, wantDetails)
+				if got.title != tt.wantTitle || got.details != wantDetails || got.payload != wantPayload {
+					t.Fatalf("alert = %+v, want %+v", got, alert{tt.wantTitle, wantDetails, wantPayload})
 				}
 			case <-time.After(time.Second):
 				t.Fatal("error notification was not sent")

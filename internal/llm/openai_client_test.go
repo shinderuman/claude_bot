@@ -224,7 +224,12 @@ func TestOpenAI400LogsDiagnosticsWithoutRequestContent(t *testing.T) {
 
 	notifications := make(chan string, 1)
 	notifier := errorNotifier
-	SetErrorNotifier(func(_, details string) { notifications <- details })
+	SetErrorNotifier(func(_, details, payload string) {
+		if payload != "" {
+			t.Error("OpenAI request content was included in the notification")
+		}
+		notifications <- details
+	})
 	t.Cleanup(func() { SetErrorNotifier(notifier) })
 
 	client := openAIClient(t, openAICredentialPath(t, time.Now()), 3, func(req *http.Request) (*http.Response, error) {

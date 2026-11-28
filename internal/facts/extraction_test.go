@@ -46,7 +46,7 @@ func TestURLFactExtractionLogsCompleteInvalidResponse(t *testing.T) {
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(previousWriter) })
 	alerts := make(chan string, 1)
-	llm.SetErrorNotifier(func(_, details string) { alerts <- details })
+	llm.SetErrorNotifier(func(_, details, _ string) { alerts <- details })
 	t.Cleanup(func() { llm.SetErrorNotifier(nil) })
 
 	cfg := &config.Config{
