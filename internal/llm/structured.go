@@ -2,7 +2,11 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"claude_bot/internal/llm/provider"
 	"claude_bot/internal/model"
@@ -18,6 +22,130 @@ func (c *Client) GenerateJSON(ctx context.Context, messages []model.Message, sys
 	return err
 }
 
+func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content string, result any) error {
+	if header, body, ok := strings.Cut(strings.TrimSpace(content), "\n"); ok {
+		switch strings.TrimSpace(header) {
+		case "```json", "```":
+			content, _ = strings.CutSuffix(body, "\n```")
+		}
+	}
+	decode := func(candidate string) error {
+		switch systemPrompt {
+		case prompts.Messages.System.FactQuery:
+			candidate = normalizeSearchQuery(candidate)
+		case prompts.Messages.System.IntentClassification:
+			var intent struct {
+				Intent model.IntentType `json:"intent"`
+			}
+			if json.Unmarshal([]byte(candidate), &intent) == nil && intent.Intent == model.IntentChat {
+				chatSchema := *schema
+				chatSchema.Required = []string{"intent"}
+				return chatSchema.Decode(candidate, result)
+			}
+		}
+		return schema.Decode(candidate, result)
+	}
+	err := decode(content)
+	if err == nil {
+		return nil
+	}
+
+	var syntaxErr *json.SyntaxError
+	if !errors.As(err, &syntaxErr) {
+		if schema.Type == "array" {
+			if nested := repairDoubleArray(content); nested != strings.TrimSpace(content) && decode(nested) == nil {
+				return nil
+			}
+		}
+		return err
+	}
+	if schema.Type == "array" {
+		if repaired := repairJSONArray(content); repaired != "" && decode(repaired) == nil {
+			return nil
+		}
+	}
+	if repairJSON(content, decode) {
+		return nil
+	}
+	return err
+}
+
+func normalizeSearchQuery(content string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(content), &fields) != nil {
+		return content
+	}
+	changed := false
+	for _, key := range []string{"keys", "target_candidates"} {
+		if value := fields[key]; len(value) > 0 && value[0] == '"' {
+			fields[key] = json.RawMessage("[" + string(value) + "]")
+			changed = true
+		}
+	}
+	if !changed {
+		return content
+	}
+	normalized, _ := json.Marshal(fields)
+	return string(normalized)
+}
+
+const jsonWhitespace = " \t\r\n"
+
+func repairJSONArray(content string) string {
+	rest, ok := strings.CutPrefix(strings.TrimLeft(content, jsonWhitespace), "[")
+	if !ok {
+		return ""
+	}
+	var repaired strings.Builder
+	repaired.WriteByte('[')
+	var item json.RawMessage
+	for {
+		rest = strings.TrimLeft(rest, jsonWhitespace)
+		if repaired.Len() > 1 {
+			rest = repairArrayObjectStart(rest)
+		}
+		decoder := json.NewDecoder(strings.NewReader(rest))
+		if err := decoder.Decode(&item); err != nil {
+			if repaired.Len() > 1 && (err == io.EOF || err == io.ErrUnexpectedEOF) {
+				break
+			}
+			return ""
+		}
+		if item[0] != '{' {
+			return ""
+		}
+		if repaired.Len() > 1 {
+			repaired.WriteByte(',')
+		}
+		repaired.Write(item)
+		rest = strings.TrimLeft(rest[decoder.InputOffset():], jsonWhitespace)
+		if rest == "" || rest == "]" {
+			break
+		}
+		rest, ok = strings.CutPrefix(rest, ",")
+		if !ok {
+			return ""
+		}
+	}
+	repaired.WriteByte(']')
+	return repaired.String()
+}
+
+func repairArrayObjectStart(content string) string {
+	switch {
+	case strings.HasPrefix(content, `{"{"target"`):
+		return content[2:]
+	case strings.HasPrefix(content, `"{"target"`):
+		return content[1:]
+	case strings.HasPrefix(content, `"`):
+		key := reStringLiterals.FindStringIndex(content)
+		if key != nil && key[0] == 0 && strings.HasPrefix(strings.TrimLeft(content[key[1]:], jsonWhitespace), ":") {
+			return "{" + content
+		}
+	}
+	return content
+}
+
 func structuredOutputSchema(systemPrompt string) *provider.StructuredSchema {
 	switch systemPrompt {
 	case prompts.Messages.System.FactExtraction:
@@ -30,7 +158,7 @@ func structuredOutputSchema(systemPrompt string) *provider.StructuredSchema {
 				"key":             stringSchema(),
 				"value":           stringSchema(),
 			},
-			"target", "key", "value",
+			"key", "value",
 		))
 	case prompts.Messages.System.FactQuery:
 		return objectSchema(
@@ -38,7 +166,7 @@ func structuredOutputSchema(systemPrompt string) *provider.StructuredSchema {
 				"target_candidates": arraySchema(stringSchema()),
 				"keys":              arraySchema(stringSchema()),
 			},
-			"target_candidates", "keys",
+			"keys",
 		)
 	case prompts.Messages.System.IntentClassification:
 		intent := stringSchema()

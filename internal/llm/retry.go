@@ -94,6 +94,9 @@ func (c *Client) executeWithRetry(ctx context.Context, operation string, request
 			}
 		case errors.Is(err, provider.ErrResponseTooShort):
 			delay = min(10*backoff, maxRetryDelay)
+			if notifier := errorNotifier; notifier != nil {
+				go notifier(operation+"再試行", err.Error(), "")
+			}
 		case !c.provider.IsRetryable(err):
 			return "", payload, err
 		}

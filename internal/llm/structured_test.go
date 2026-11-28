@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,14 +90,16 @@ func TestGenerateJSONUsesStructuredOutputWithoutFallback(t *testing.T) {
 	}
 }
 
-func TestGenerateJSONDoesNotResendInvalidStructuredResult(t *testing.T) {
+func TestGenerateJSONRetriesOnlyMalformedFunctionCallsAsText(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		result string
-		err    error
+		name     string
+		result   string
+		err      error
+		wantText bool
 	}{
 		{name: "missing result", err: provider.ErrInvalidStructuredOutput},
-		{name: "schema mismatch", result: `{"keys":[]}`},
+		{name: "schema mismatch", result: `{"target_candidates":[]}`},
+		{name: "malformed function call", err: provider.ErrMalformedFunctionCall, wantText: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := &structuredProviderMock{
@@ -105,7 +108,11 @@ func TestGenerateJSONDoesNotResendInvalidStructuredResult(t *testing.T) {
 			}
 			client := structuredTestClient(p)
 			got := generateJSONForTest(t.Context(), client, prompts.Messages.System.FactQuery)
-			if got != "" || p.structuredCalls != 1 || p.contentCalls != 0 {
+			wantResult, wantTextCalls := "", 0
+			if test.wantText {
+				wantResult, wantTextCalls = p.content, 1
+			}
+			if got != wantResult || p.structuredCalls != 1 || p.contentCalls != wantTextCalls {
 				t.Fatalf("result = %q, requests = %d structured and %d text", got, p.structuredCalls, p.contentCalls)
 			}
 		})
@@ -114,23 +121,29 @@ func TestGenerateJSONDoesNotResendInvalidStructuredResult(t *testing.T) {
 
 func TestTextOnlyProviderSendsOneRequestAndValidatesJSON(t *testing.T) {
 	for _, test := range []struct {
-		result  string
-		wantErr string
+		result     string
+		wantErr    string
+		wantResult string
 	}{
 		{result: `{"target_candidates":[],"keys":[]}`},
-		{result: `{"target_candidates":[],"keys":"user"}`, wantErr: "keys: 配列が必要"},
+		{result: `{"target_candidates":[],"keys":"user"}`, wantResult: `{"keys":["user"],"target_candidates":[]}`},
+		{result: `{"target_candidates":"user","keys":["hobby"]}`, wantResult: `{"keys":["hobby"],"target_candidates":["user"]}`},
 		{result: `{"target_candidates":[],"keys":[1]}`, wantErr: "keys: [0]: 文字列が必要"},
-		{result: `{"keys":[]}`, wantErr: "必須項目 target_candidates がない"},
+		{result: `{"keys":["hobby"]}`},
 		{result: `{"keys":[`, wantErr: "9バイト目: unexpected end"},
-		{result: "```json\n" + `{"target_candidates":[],"keys":[]}` + "\n```", wantErr: "1バイト目"},
+		{result: "```json\n" + `{"keys":[]}` + "\n```", wantResult: `{"keys":[]}`},
 	} {
 		p := &structuredProviderMock{textOnly: true, content: test.result}
 		client := structuredTestClient(p)
 		var result json.RawMessage
 		err := client.GenerateJSON(t.Context(), nil, prompts.Messages.System.FactQuery, 100, "検索クエリ生成", &result)
 		if test.wantErr == "" {
-			if err != nil || string(result) != test.result {
-				t.Errorf("result = %q, %v, want %q", result, err, test.result)
+			want := test.wantResult
+			if want == "" {
+				want = test.result
+			}
+			if err != nil || string(result) != want {
+				t.Errorf("result = %q, %v, want %q", result, err, want)
 			}
 		} else if !errors.Is(err, provider.ErrInvalidStructuredOutput) || !strings.Contains(err.Error(), test.wantErr) || len(result) != 0 {
 			t.Errorf("result = %q, %v, want %q", result, err, test.wantErr)
@@ -140,6 +153,39 @@ func TestTextOnlyProviderSendsOneRequestAndValidatesJSON(t *testing.T) {
 		if p.structuredCalls != 0 || p.contentCalls != 1 {
 			t.Errorf("calls = %d structured and %d text, want 0 and 1", p.structuredCalls, p.contentCalls)
 		}
+	}
+}
+
+func TestGenerateJSONRecoversPreviousResponseForms(t *testing.T) {
+	for _, tc := range []struct {
+		name, prompt, input, want string
+	}{
+		{"premature array closer", prompts.Messages.System.FactExtraction,
+			`[{"target":"first","key":"k","value":"v"},{"target":"second","key":"k","value":"v"],"target":"third","key":"k","value":"v"}]`,
+			`[{"target":"first","key":"k","value":"v"},{"target":"second","key":"k","value":"v"}]`},
+		{"repeated extra object markers and truncated final item", prompts.Messages.System.FactExtraction,
+			`[{"target":"x","key":"first","value":"本文: \"{\"target\""},"{"target":"x","key":"second","value":"2"},{"{"target":"x","key":"third","value":"3"},{"{"target":"x","key":"fourth","value":"4"},{"{"target":"x","key":"unfinished","value":"途中`,
+			`[{"target":"x","key":"first","value":"本文: \"{\"target\""},{"target":"x","key":"second","value":"2"},{"target":"x","key":"third","value":"3"},{"target":"x","key":"fourth","value":"4"}]`},
+		{"full-width colon and extra commas", prompts.Messages.System.FactExtraction,
+			`[{"key":"first","value"："値：本文"},,{"key":"second","value":"v"},]`,
+			`[{"key":"first","value":"値：本文"},{"key":"second","value":"v"}]`},
+		{"missing closing search object brace", prompts.Messages.System.FactQuery,
+			`{"target_candidates":["author"],"keys":["topic"]`, `{"target_candidates":["author"],"keys":["topic"]}`},
+		{"minimal chat intent", prompts.Messages.System.IntentClassification, `{"intent":"chat"}`, `{"intent":"chat"}`},
+		{"SVG JSON with surrounding text", prompts.Messages.System.ImageGeneration,
+			`Result: {"svg":"<svg/>"} Done.`, `{"svg":"<svg/>"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := structuredTestClient(&structuredProviderMock{textOnly: true, content: tc.input})
+			var result json.RawMessage
+			if err := client.GenerateJSON(t.Context(), nil, tc.prompt, 100, "テスト生成", &result); err != nil {
+				t.Fatal(err)
+			}
+			var got bytes.Buffer
+			if err := json.Compact(&got, result); err != nil || got.String() != tc.want {
+				t.Fatalf("result = %q, %v, want %q", result, err, tc.want)
+			}
+		})
 	}
 }
 

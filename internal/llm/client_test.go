@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"claude_bot/internal/config"
+	"claude_bot/internal/llm/provider"
 	"claude_bot/internal/model"
 )
 
@@ -149,6 +150,37 @@ func TestClient_RetryLogic(t *testing.T) {
 
 	if elapsed < 3*time.Second {
 		t.Errorf("Expected delay >= 3s, got %v", elapsed)
+	}
+}
+
+func TestShortProfileResponseNotifiesBeforeSuccessfulRetry(t *testing.T) {
+	const operation = "プロフィール生成"
+	calls := 0
+	client := structuredTestClient(&MockProvider{
+		GenerateContentFunc: func(context.Context, []model.Message, string, int64, []model.Image, float64) (string, string, error) {
+			calls++
+			if calls == 1 {
+				return "", "", fmt.Errorf("%w: 応答 %q", provider.ErrResponseTooShort, "短い")
+			}
+			return "successful profile", "", nil
+		},
+	})
+	client.config.LLMMaxRetries = 1
+	alerts := make(chan string, 1)
+	previous := errorNotifier
+	SetErrorNotifier(func(title, details, _ string) { alerts <- title + "\n" + details })
+	t.Cleanup(func() { SetErrorNotifier(previous) })
+
+	if got := client.GenerateText(t.Context(), nil, "", 100, nil, 0, operation); got != "successful profile" || calls != 2 {
+		t.Fatalf("response = %q, calls = %d", got, calls)
+	}
+	select {
+	case got := <-alerts:
+		if !strings.HasPrefix(got, operation+"再試行\n") || !strings.Contains(got, "短い") {
+			t.Fatalf("unexpected notification: %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("short response notification was not sent")
 	}
 }
 

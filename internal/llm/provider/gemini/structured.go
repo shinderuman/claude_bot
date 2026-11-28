@@ -16,6 +16,9 @@ import (
 
 const structuredResultToolName = "submit_json_result"
 
+// The Gemini SDK in use does not expose the MALFORMED_FUNCTION_CALL enum value.
+const finishReasonMalformedFunctionCall genai.FinishReason = 10
+
 type structuredResponseKey struct{}
 
 type structuredResponseTransport struct{ http.RoundTripper }
@@ -71,6 +74,9 @@ func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model
 	var result string
 	if err == nil {
 		result, err = extractStructuredResult(resp)
+		if err != nil && len(resp.Candidates) > 0 && resp.Candidates[0].FinishReason == finishReasonMalformedFunctionCall {
+			err = fmt.Errorf("%w: %w", provider.ErrMalformedFunctionCall, err)
+		}
 	}
 	if err != nil && responseBody.Len() > 0 {
 		body := responseBody.Bytes()

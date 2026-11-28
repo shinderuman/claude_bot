@@ -17,21 +17,20 @@ import (
 	"claude_bot/internal/store"
 )
 
-type factExtractionTransport func(*http.Request) (*http.Response, error)
+type factTestTransport func(*http.Request) (*http.Response, error)
 
-func (f factExtractionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (f factTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-func TestURLFactExtractionLogsCompleteInvalidResponse(t *testing.T) {
-	const sourceURL = "https://example.com/article"
-	responseJSON := "[\n  \"先頭" + strings.Repeat("x", 256) + "\": \"末尾\"\n]\n"
-	data, err := json.Marshal(responseJSON)
+func mockFactLLMResponse(t *testing.T, response string) {
+	t.Helper()
+	data, err := json.Marshal(response)
 	if err != nil {
 		t.Fatal(err)
 	}
 	previousTransport := http.DefaultTransport
-	http.DefaultTransport = factExtractionTransport(func(req *http.Request) (*http.Response, error) {
+	http.DefaultTransport = factTestTransport(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"application/json"}},
@@ -40,6 +39,12 @@ func TestURLFactExtractionLogsCompleteInvalidResponse(t *testing.T) {
 		}, nil
 	})
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
+}
+
+func TestURLFactExtractionLogsCompleteInvalidResponse(t *testing.T) {
+	const sourceURL = "https://example.com/article"
+	responseJSON := "[\n  \"先頭" + strings.Repeat("x", 256) + "\": \"末尾\"\n]\n"
+	mockFactLLMResponse(t, responseJSON)
 
 	var logs bytes.Buffer
 	previousWriter := log.Writer()
@@ -69,6 +74,43 @@ func TestURLFactExtractionLogsCompleteInvalidResponse(t *testing.T) {
 	want := "URL " + sourceURL + " のファクト抽出失敗: JSON不正: 269バイト目: invalid character ':' after array element\nJSON: " + responseJSON
 	if !strings.HasSuffix(logs.String(), want) || alert != want {
 		t.Fatalf("log = %q\nalert = %q\nwant the whole response in both: %q", logs.String(), alert, want)
+	}
+}
+
+func TestURLFactExtractionSavesFactsFromRepairableJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name, response string
+		wantValues     []string
+	}{
+		{"truncated item", `[{"key":"news","value":"保存される事実"},{"key":"unfinished","value":"途切れた事`,
+			[]string{"保存される事実"}},
+		{"missing opening brace", `[{"target":"__general__","target_username":"example.com","key":"news","value":"先頭: \"[例]\""} ,
+  "value" : "二番目の事実","key":"news","target":"__general__","target_username":"example.com"}]`,
+			[]string{`先頭: "[例]"`, "二番目の事実"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockFactLLMResponse(t, tc.response)
+			cfg := &config.Config{
+				LLMProvider: config.LLMProviderClaude, AnthropicBaseURL: "https://api.z.ai/api/anthropic",
+				AnthropicModel: "test-model", LLMMaxConcurrency: 1, MaxFactTokens: 1024,
+			}
+			client, err := llm.NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			storage := store.NewMemoryFactStore()
+			service := NewFactService(cfg, store.NewFactStore(storage, ""), client, nil, nil, nil)
+			service.CollectURLFacts(t.Context(), "page content", model.Fact{SourceURL: "https://example.com/article"}, "example.com")
+			got, err := storage.GetByTarget(t.Context(), model.GeneralTarget)
+			if err != nil || len(got) != len(tc.wantValues) {
+				t.Fatalf("stored facts = %+v, %v", got, err)
+			}
+			for i, fact := range got {
+				if fact.TargetUserName != "example.com" || fact.Value != tc.wantValues[i] {
+					t.Fatalf("stored fact %d = %+v, want value %q", i, fact, tc.wantValues[i])
+				}
+			}
+		})
 	}
 }
 

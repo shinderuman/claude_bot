@@ -17,7 +17,10 @@ import (
 )
 
 func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
-	for _, tt := range []struct{ name, body, wantBody, wantError string }{
+	for _, tt := range []struct {
+		name, body, wantBody, wantError string
+		malformed                       bool
+	}{
 		{
 			name: "text without a function call",
 			body: `{
@@ -34,6 +37,12 @@ func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 			name:      "function call without result",
 			body:      `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"submit_json_result","args":{"unexpected":"元の引数"}}}]}}]}`,
 			wantError: "function returned no result",
+		},
+		{
+			name:      "malformed function call",
+			body:      `{"candidates":[{"finishReason":10,"index":0,"finishMessage":"Malformed function call: print(default_api.submit_json_result(result=["}]}`,
+			wantError: "function call was not returned",
+			malformed: true,
 		},
 		{
 			name:      "blocked before extraction",
@@ -73,6 +82,9 @@ func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 			}
 			if tt.name != "blocked before extraction" && !errors.Is(err, provider.ErrInvalidStructuredOutput) {
 				t.Fatalf("error = %v, want invalid structured output", err)
+			}
+			if errors.Is(err, provider.ErrMalformedFunctionCall) != tt.malformed {
+				t.Fatalf("unexpected malformed tool call classification: %v", err)
 			}
 		})
 	}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"claude_bot/internal/config"
+	"claude_bot/internal/llm"
 	"claude_bot/internal/model"
 	"claude_bot/internal/store"
 )
@@ -152,37 +154,97 @@ func TestArchiveKeepsFactsWhenLaterBatchFails(t *testing.T) {
 	}
 }
 
-func TestFactReplacementRejectsTruncatedJSON(t *testing.T) {
-	const target = "user"
-	fact := model.Fact{Target: target, Key: "hobby", Value: "gardening"}
-	for _, operation := range []string{"archive", "consolidation"} {
-		t.Run(operation, func(t *testing.T) {
-			storage := store.NewMemoryFactStore()
-			if err := storage.Add(t.Context(), fact); err != nil {
-				t.Fatal(err)
-			}
-			modelClient := &MockLLMClient{
-				GenerateTextFunc: func(context.Context, []model.Message, string, int64, []model.Image, float64) string {
-					return `[{"key":"summary","value":"first entry"},{"key":"unfinished`
-				},
-			}
-			service := NewFactService(&config.Config{}, store.NewFactStore(storage, ""), modelClient, nil, nil, nil)
+func TestFailedConsolidationStillAttemptsProfileAndArchive(t *testing.T) {
+	const target = "bot"
+	input := makeFacts(ArchiveFactThreshold, time.Now())
+	storage := store.NewMemoryFactStore()
+	for i := range input {
+		input[i].Target, input[i].Key = target, "hobby"
+		if err := storage.Add(t.Context(), input[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-			var err error
-			switch operation {
-			case "archive":
-				err = service.archiveTargetFacts(t.Context(), target, []model.Fact{fact})
-			case "consolidation":
-				err = service.ConsolidateBotFacts(t.Context(), target, []model.Fact{fact})
+	var profileAttempted bool
+	mockLLM := &MockLLMClient{
+		GenerateTextFunc: func(_ context.Context, messages []model.Message, _ string, _ int64, _ []model.Image, _ float64) string {
+			switch {
+			case strings.Contains(messages[0].Content, "長期保存用"):
+				return `[{"target":"bot","key":"archive","value":"保存された要約"}]`
+			case strings.Contains(messages[0].Content, "自己認識"):
+				profileAttempted = true
 			}
-			var syntaxErr *json.SyntaxError
-			if !errors.As(err, &syntaxErr) {
-				t.Fatalf("fact replacement error = %v, want JSON syntax error", err)
-			}
-			got, err := storage.GetByTarget(t.Context(), target)
-			if err != nil || len(got) != 1 || got[0].Value != fact.Value {
-				t.Fatalf("facts after failed replacement = %+v, %v", got, err)
-			}
-		})
+			return ""
+		},
+	}
+	cfg := &config.Config{BotUsername: target, BotProfileFile: filepath.Join(t.TempDir(), "profile.txt")}
+	service := NewFactService(cfg, store.NewFactStore(storage, ""), mockLLM, nil, nil, nil)
+	archived, err := service.processTargetMaintenance(t.Context(), target, 0, 1)
+	if !profileAttempted || !archived || err == nil || !strings.Contains(err.Error(), "ファクト統合エラー") || !strings.Contains(err.Error(), "自己プロファイル生成エラー") {
+		t.Fatalf("profile attempted = %t, archived = %t, error = %v", profileAttempted, archived, err)
+	}
+	got, err := storage.GetByTarget(t.Context(), target)
+	if err != nil || len(got) != 1 || got[0].Key != "archive" {
+		t.Fatalf("stored facts = %+v, %v", got, err)
+	}
+}
+
+func TestFactReplacementWithTruncatedJSON(t *testing.T) {
+	const target = "user"
+	const summary = `[{"target":"user","key":"summary","value":"最初の項目"}`
+	for _, operation := range []struct {
+		name string
+		run  func(*FactService, context.Context, string, []model.Fact) error
+	}{
+		{"archive", (*FactService).archiveTargetFacts},
+		{"consolidation", (*FactService).ConsolidateBotFacts},
+	} {
+		for _, tc := range []struct {
+			name, response string
+			wantRecovery   bool
+		}{
+			{"cut off in value", summary + `,{"target":"user","key":"europe_politics","value":"欧州政治：`, true},
+			{"cut off in key", summary + `,{"target":"user","author":"system","key":"experience`, true},
+			{"missing closing bracket", summary, true},
+			{"cut off after comma", summary + `,`, true},
+			{"no complete fact", `[{"target":"user","key":"experience`, false},
+			{"colon before truncated item", summary + `:{"target":"user","key":"experience`, true},
+		} {
+			t.Run(operation.name+"/"+tc.name, func(t *testing.T) {
+				fact := model.Fact{Target: target, Key: "hobby", Value: "gardening"}
+				storage := store.NewMemoryFactStore()
+				if err := storage.Add(t.Context(), fact); err != nil {
+					t.Fatal(err)
+				}
+				mockFactLLMResponse(t, tc.response)
+				cfg := &config.Config{
+					LLMProvider: config.LLMProviderClaude, AnthropicBaseURL: "https://api.z.ai/api/anthropic", AnthropicModel: "test-model",
+					LLMMaxConcurrency: 1, MaxSummaryTokens: 2048, MaxFactTokens: 1024,
+				}
+				client, err := llm.NewClient(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				service := NewFactService(cfg, store.NewFactStore(storage, ""), client, nil, nil, nil)
+
+				wantKey, wantValue := fact.Key, fact.Value
+				err = operation.run(service, t.Context(), target, []model.Fact{fact})
+				if tc.wantRecovery {
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantKey, wantValue = "summary", "最初の項目"
+				} else {
+					var syntaxErr *json.SyntaxError
+					if !errors.As(err, &syntaxErr) {
+						t.Fatalf("fact replacement error = %v, want JSON syntax error", err)
+					}
+				}
+				got, err := storage.GetByTarget(t.Context(), target)
+				if err != nil || len(got) != 1 || got[0].Key != wantKey || got[0].Value != wantValue {
+					t.Fatalf("stored facts = %+v, %v, want %s = %v", got, err, wantKey, wantValue)
+				}
+			})
+		}
 	}
 }

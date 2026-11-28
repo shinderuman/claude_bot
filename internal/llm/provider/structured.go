@@ -10,6 +10,7 @@ import (
 
 var (
 	ErrInvalidStructuredOutput = errors.New("JSON不正")
+	ErrMalformedFunctionCall   = errors.New("malformed function call")
 	ErrResponseTooShort        = errors.New("response too short")
 )
 

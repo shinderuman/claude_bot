@@ -40,7 +40,6 @@ func (s *FactService) PerformMaintenance(ctx context.Context) error {
 		archived, err := s.processTargetMaintenance(ctx, target, instanceID, totalInstances)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("ターゲット %s のメンテナンス: %w", target, err))
-			continue
 		}
 		if archived {
 			archivedCount++
@@ -63,24 +62,26 @@ func (s *FactService) processTargetMaintenance(ctx context.Context, target strin
 		return false, nil
 	}
 
+	var maintenanceErr error
 	if target == s.config.BotUsername {
 		log.Printf("Botファクト統合・整理開始: %s、全%d件", target, len(allFacts))
 		if err := s.ConsolidateBotFacts(ctx, target, allFacts); err != nil {
-			return false, fmt.Errorf("ファクト統合エラー: %w", err)
-		}
-		allFacts, err = s.factStore.GetFactsByTarget(ctx, target)
-		if err != nil {
-			return false, err
+			maintenanceErr = fmt.Errorf("ファクト統合エラー: %w", err)
+		} else {
+			allFacts, err = s.factStore.GetFactsByTarget(ctx, target)
+			if err != nil {
+				return false, err
+			}
 		}
 		log.Printf("自己プロフィール更新開始: %s、全%d件", target, len(allFacts))
 		if err := s.GenerateAndSaveBotProfile(ctx, allFacts); err != nil {
-			return false, fmt.Errorf("自己プロファイル生成エラー: %w", err)
+			maintenanceErr = errors.Join(maintenanceErr, fmt.Errorf("自己プロファイル生成エラー: %w", err))
 		}
 	}
 
 	myFacts := s.shardFacts(allFacts, instanceID, totalInstances)
 	if len(myFacts) == 0 {
-		return false, nil
+		return false, maintenanceErr
 	}
 
 	var archiveCandidateFacts []model.Fact
@@ -91,7 +92,7 @@ func (s *FactService) processTargetMaintenance(ctx context.Context, target strin
 	}
 
 	if len(archiveCandidateFacts) == 0 {
-		return false, nil
+		return false, maintenanceErr
 	}
 
 	shouldArchive, reason := s.shouldArchiveFacts(archiveCandidateFacts, totalInstances)
@@ -100,13 +101,13 @@ func (s *FactService) processTargetMaintenance(ctx context.Context, target strin
 		log.Printf("アーカイブ開始: %s、担当%d件、理由 %s、インスタンス %d", target, len(archiveCandidateFacts), reason, instanceID)
 		if err := s.archiveTargetFacts(ctx, target, archiveCandidateFacts); err != nil {
 			log.Printf("アーカイブ失敗: %s、%v", target, err)
-			return false, err
+			return false, errors.Join(maintenanceErr, err)
 		}
-		return true, nil
+		return true, maintenanceErr
 	}
 
 	log.Printf("アーカイブ見送り: %s、担当%d件で不足、インスタンス %d", target, len(archiveCandidateFacts), instanceID)
-	return false, nil
+	return false, maintenanceErr
 }
 
 func (s *FactService) shardFacts(facts []model.Fact, instanceID, totalInstances int) []model.Fact {
