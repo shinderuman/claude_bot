@@ -45,7 +45,7 @@ func (s *FactService) ConsolidateBotFacts(ctx context.Context, target string, fa
 	}
 
 	for i := range consolidatedFacts {
-		if !hasFactKeyAndValue(consolidatedFacts[i]) {
+		if !consolidatedFacts[i].HasKeyAndValue() {
 			return fmt.Errorf("ConsolidateBotFacts: Result is missing a fact key or value")
 		}
 		consolidatedFacts[i].Target = target

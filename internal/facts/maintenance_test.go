@@ -12,6 +12,7 @@ import (
 	"claude_bot/internal/config"
 	"claude_bot/internal/llm"
 	"claude_bot/internal/model"
+	"claude_bot/internal/prompts"
 	"claude_bot/internal/store"
 )
 
@@ -28,6 +29,10 @@ func (m *MockLLMClient) GenerateText(ctx context.Context, messages []model.Messa
 
 func (m *MockLLMClient) GenerateJSON(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, operation string, result any) error {
 	return json.Unmarshal([]byte(m.GenerateText(ctx, messages, systemPrompt, maxTokens, nil, 0, operation)), result)
+}
+
+func (m *MockLLMClient) GenerateExtractedFacts(ctx context.Context, messages []model.Message, maxTokens int64, operation string, facts *[]model.Fact) error {
+	return m.GenerateJSON(ctx, messages, prompts.Messages.System.FactExtraction, maxTokens, operation, facts)
 }
 
 type MockFactStorage struct {

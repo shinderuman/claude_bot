@@ -87,7 +87,7 @@ func (s *FactService) CollectPostFacts(ctx context.Context, content string, base
 func (s *FactService) extractFacts(ctx context.Context, prompt, operation string) []model.Fact {
 	messages := []model.Message{{Role: model.RoleUser, Content: prompt}}
 	var extracted []model.Fact
-	if err := s.llmClient.GenerateJSON(ctx, messages, prompts.Messages.System.FactExtraction, s.config.MaxFactTokens, operation, &extracted); err != nil {
+	if err := s.llmClient.GenerateExtractedFacts(ctx, messages, s.config.MaxFactTokens, operation, &extracted); err != nil {
 		log.Printf("%s失敗: %v", operation, err)
 		return nil
 	}

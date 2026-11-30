@@ -6,12 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"claude_bot/internal/llm/provider"
 	"claude_bot/internal/model"
 	"claude_bot/internal/prompts"
 )
+
+type extractedFactsResult struct{ facts *[]model.Fact }
+
+func (c *Client) GenerateExtractedFacts(ctx context.Context, messages []model.Message, maxTokens int64, operation string, facts *[]model.Fact) error {
+	return c.GenerateJSON(ctx, messages, prompts.Messages.System.FactExtraction, maxTokens, operation, extractedFactsResult{facts: facts})
+}
 
 func (c *Client) GenerateJSON(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, operation string, result any) error {
 	schema := structuredOutputSchema(systemPrompt)
@@ -22,6 +29,19 @@ func (c *Client) GenerateJSON(ctx context.Context, messages []model.Message, sys
 	return err
 }
 
+func decodeGeneratedJSON(schema *provider.StructuredSchema, systemPrompt, content, functionCallResult string, result any) (string, error) {
+	err := decodeJSONResult(schema, systemPrompt, content, result)
+	if err != nil {
+		if extracted, ok := result.(extractedFactsResult); ok {
+			result = extracted.facts
+		}
+		if repaired := recoverMalformedFactArray(schema, functionCallResult, result); repaired != "" {
+			return repaired, nil
+		}
+	}
+	return content, err
+}
+
 func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content string, result any) error {
 	if header, body, ok := strings.Cut(strings.TrimSpace(content), "\n"); ok {
 		switch strings.TrimSpace(header) {
@@ -30,6 +50,9 @@ func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content s
 		}
 	}
 	decode := func(candidate string) error {
+		if extracted, ok := result.(extractedFactsResult); ok {
+			return decodeExtractedFacts(schema, candidate, extracted.facts)
+		}
 		switch systemPrompt {
 		case prompts.Messages.System.FactQuery:
 			candidate = normalizeSearchQuery(candidate)
@@ -70,6 +93,24 @@ func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content s
 	return err
 }
 
+func decodeExtractedFacts(schema *provider.StructuredSchema, content string, destination *[]model.Fact) error {
+	validation, item := *schema, *schema.Items
+	item.Required = nil
+	validation.Items = &item
+	var facts []model.Fact
+	if err := validation.Decode(content, &facts); err != nil {
+		return err
+	}
+	if len(facts) > 0 {
+		facts = slices.DeleteFunc(facts, func(fact model.Fact) bool { return !fact.HasKeyAndValue() })
+		if len(facts) == 0 {
+			return fmt.Errorf("%w: 有効なファクトがない", provider.ErrInvalidStructuredOutput)
+		}
+	}
+	*destination = facts
+	return nil
+}
+
 func normalizeSearchQuery(content string) string {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal([]byte(content), &fields) != nil {
@@ -90,6 +131,25 @@ func normalizeSearchQuery(content string) string {
 }
 
 const jsonWhitespace = " \t\r\n"
+
+func recoverMalformedFactArray(schema *provider.StructuredSchema, content string, result any) string {
+	destination, ok := result.(*[]model.Fact)
+	if !ok || content == "" {
+		return ""
+	}
+	repaired := repairJSONArray(content)
+	var facts []model.Fact
+	if repaired == "" || schema.Decode(repaired, &facts) != nil {
+		return ""
+	}
+	for _, fact := range facts {
+		if !fact.HasKeyAndValue() {
+			return ""
+		}
+	}
+	*destination = facts
+	return repaired
+}
 
 func repairJSONArray(content string) string {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(content, jsonWhitespace), "[")

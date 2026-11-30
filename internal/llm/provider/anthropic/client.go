@@ -2,7 +2,9 @@ package anthropic
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -18,6 +20,8 @@ type Client struct {
 	client anthropic.Client
 	config *config.Config
 }
+
+var errProviderUnavailable = errors.New("provider_unavailable")
 
 func NewClient(cfg *config.Config) provider.Provider {
 	httpClient := &http.Client{
@@ -55,21 +59,44 @@ func (c *Client) GenerateContent(ctx context.Context, messages []model.Message, 
 		}
 	}
 
-	pc := &provider.PayloadCapture{}
-	ctx = context.WithValue(ctx, provider.CaptureKey, pc)
-
-	msg, err := c.client.Messages.New(ctx, params)
-
-	payload := string(pc.Body)
-
+	msg, payload, err := c.sendMessage(ctx, params)
 	if err != nil {
-		return "", payload, c.classifyZAIError(err)
+		return "", payload, err
 	}
 
 	return extractResponseText(msg), payload, nil
 }
 
+func (c *Client) sendMessage(ctx context.Context, params anthropic.MessageNewParams) (*anthropic.Message, string, error) {
+	pc := &provider.PayloadCapture{}
+	ctx = context.WithValue(ctx, provider.CaptureKey, pc)
+	msg, err := c.client.Messages.New(ctx, params)
+	payload := string(pc.Body)
+	if err != nil {
+		return nil, payload, c.classifyZAIError(err)
+	}
+	if msg.Type == "error" {
+		return nil, payload, messageResponseError(msg.RawJSON())
+	}
+	return msg, payload, nil
+}
+
+func messageResponseError(body string) error {
+	var response struct {
+		Error struct {
+			ErrorType string `json:"error_type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(body), &response) == nil && response.Error.ErrorType == "provider_unavailable" {
+		return fmt.Errorf("%w\n応答JSON: %s", errProviderUnavailable, body)
+	}
+	return fmt.Errorf("APIエラー\n応答JSON: %s", body)
+}
+
 func (c *Client) IsRetryable(err error) bool {
+	if errors.Is(err, errProviderUnavailable) {
+		return true
+	}
 	var aerr *anthropic.Error
 	if errors.As(err, &aerr) {
 		return aerr.StatusCode >= http.StatusInternalServerError

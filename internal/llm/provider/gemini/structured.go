@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"claude_bot/internal/llm/provider"
 	"claude_bot/internal/model"
@@ -76,6 +77,9 @@ func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model
 		result, err = extractStructuredResult(resp)
 		if err != nil && len(resp.Candidates) > 0 && resp.Candidates[0].FinishReason == finishReasonMalformedFunctionCall {
 			err = fmt.Errorf("%w: %w", provider.ErrMalformedFunctionCall, err)
+			if schema.Type == "array" {
+				result = malformedFactResult(responseBody.Bytes())
+			}
 		}
 	}
 	if err != nil && responseBody.Len() > 0 {
@@ -87,6 +91,24 @@ func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model
 		err = fmt.Errorf("%w\n応答JSON: %s", err, body)
 	}
 	return result, "", err
+}
+
+func malformedFactResult(body []byte) string {
+	var response struct {
+		Candidates []struct {
+			FinishMessage string `json:"finishMessage"`
+		} `json:"candidates"`
+	}
+	if json.Unmarshal(body, &response) != nil || len(response.Candidates) == 0 {
+		return ""
+	}
+	const prefix = "Malformed function call: print(default_api." + structuredResultToolName + "(result="
+	result, ok := strings.CutPrefix(response.Candidates[0].FinishMessage, prefix)
+	if !ok {
+		return ""
+	}
+	result, _ = strings.CutSuffix(strings.TrimSpace(result), "))")
+	return result
 }
 
 func toGeminiSchema(schema *provider.StructuredSchema) *genai.Schema {

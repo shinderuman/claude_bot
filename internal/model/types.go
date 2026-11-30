@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -82,6 +83,10 @@ type Fact struct {
 
 func (f *Fact) ComputeUniqueKey() string {
 	return fmt.Sprintf("%s|%s|%s", f.Target, f.Key, f.Value)
+}
+
+func (f Fact) HasKeyAndValue() bool {
+	return strings.TrimSpace(f.Key) != "" && strings.TrimSpace(f.Value) != ""
 }
 
 type SearchQuery struct {

@@ -18,8 +18,8 @@ import (
 
 func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 	for _, tt := range []struct {
-		name, body, wantBody, wantError string
-		malformed                       bool
+		name, body, wantBody, wantError, wantResult string
+		malformed                                   bool
 	}{
 		{
 			name: "text without a function call",
@@ -39,10 +39,11 @@ func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 			wantError: "function returned no result",
 		},
 		{
-			name:      "malformed function call",
-			body:      `{"candidates":[{"finishReason":10,"index":0,"finishMessage":"Malformed function call: print(default_api.submit_json_result(result=["}]}`,
-			wantError: "function call was not returned",
-			malformed: true,
+			name:       "malformed function call",
+			body:       `{"candidates":[{"finishReason":10,"index":0,"finishMessage":"Malformed function call: print(default_api.submit_json_result(result=[\n{\"key\":\"k\",\"value\":\"v\"},{\"key\":\"cut"}]}`,
+			wantResult: "[\n{\"key\":\"k\",\"value\":\"v\"},{\"key\":\"cut",
+			wantError:  "function call was not returned",
+			malformed:  true,
 		},
 		{
 			name:      "blocked before extraction",
@@ -72,12 +73,12 @@ func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 			defer sdkClient.Close()
 			client := &Client{model: sdkClient.GenerativeModel("gemini-test")}
 			result, _, err := client.GenerateStructuredContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "test"}},
-				"system", 100, nil, 0, &provider.StructuredSchema{Type: "object"})
+				"system", 100, nil, 0, &provider.StructuredSchema{Type: "array"})
 			wantBody := tt.body
 			if tt.wantBody != "" {
 				wantBody = tt.wantBody
 			}
-			if result != "" || err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.HasSuffix(err.Error(), "\n応答JSON: "+wantBody) {
+			if result != tt.wantResult || err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.HasSuffix(err.Error(), "\n応答JSON: "+wantBody) {
 				t.Fatalf("got %q, %v, want %q with JSON %q", result, err, tt.wantError, wantBody)
 			}
 			if tt.name != "blocked before extraction" && !errors.Is(err, provider.ErrInvalidStructuredOutput) {

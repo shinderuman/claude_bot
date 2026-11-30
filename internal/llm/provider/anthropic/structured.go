@@ -44,17 +44,21 @@ func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model
 		params.System = []anthropic.TextBlockParam{{Type: "text", Text: systemPrompt}}
 	}
 
-	pc := &provider.PayloadCapture{}
-	ctx = context.WithValue(ctx, provider.CaptureKey, pc)
-	msg, err := c.client.Messages.New(ctx, params)
-	payload := string(pc.Body)
+	msg, payload, err := c.sendMessage(ctx, params)
 	if err != nil {
 		return "", payload, err
 	}
 
 	result, err := extractStructuredResult(msg)
 	if err != nil {
-		return "", payload, fmt.Errorf("%w\n応答JSON: %s", err, msg.RawJSON())
+		if msg.StopReason == anthropic.StopReasonMaxTokens && len(msg.Content) == 0 {
+			err = fmt.Errorf("%w: %w", provider.ErrToolCallOutputLimit, err)
+		}
+		if schema.Type == "array" && msg.StopReason == anthropic.StopReasonEndTurn && len(msg.Content) == 1 && msg.Content[0].Type == "text" {
+			result = msg.Content[0].Text
+			err = fmt.Errorf("%w: %w", provider.ErrTextInsteadOfToolCall, err)
+		}
+		return result, payload, fmt.Errorf("%w\n応答JSON: %s", err, msg.RawJSON())
 	}
 	return result, payload, nil
 }

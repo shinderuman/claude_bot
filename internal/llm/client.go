@@ -96,24 +96,34 @@ func (c *Client) generate(ctx context.Context, messages []model.Message, systemP
 	msgs, sysPrompt := c.adjustForGemma(messages, systemPrompt)
 	useTools := schema != nil && c.provider.SupportsStructuredOutput()
 	var functionCallErr error
+	var functionCallResult string
 	content, payload, err := c.executeWithRetry(ctx, operation, func() (string, string, error) {
 		if useTools {
 			content, payload, err := c.provider.GenerateStructuredContent(ctx, msgs, sysPrompt, maxTokens, currentImages, temperature, schema)
-			if !errors.Is(err, provider.ErrMalformedFunctionCall) {
+			if errors.Is(err, provider.ErrTextInsteadOfToolCall) {
+				functionCallErr = err
+				return content, payload, nil
+			}
+			if !errors.Is(err, provider.ErrMalformedFunctionCall) && !errors.Is(err, provider.ErrToolCallOutputLimit) {
 				return content, payload, err
 			}
 			functionCallErr = err
+			functionCallResult = content
 			useTools = false
 		}
 		return c.provider.GenerateContent(ctx, msgs, sysPrompt, maxTokens, currentImages, temperature)
 	})
 	if err == nil && schema != nil {
-		if err = decodeJSONResult(schema, systemPrompt, content, result); err != nil && content != "" {
+		content, err = decodeGeneratedJSON(schema, systemPrompt, content, functionCallResult, result)
+		if err != nil && content != "" {
 			err = fmt.Errorf("%w\nJSON: %s", err, content)
 		}
 	}
 	if err != nil {
-		if functionCallErr != nil {
+		switch {
+		case errors.Is(functionCallErr, provider.ErrTextInsteadOfToolCall):
+			err = fmt.Errorf("%v\nテキスト応答の検証失敗: %w", functionCallErr, err)
+		case functionCallErr != nil:
 			err = fmt.Errorf("%v\n通常生成失敗: %w", functionCallErr, err)
 		}
 		c.notifyGenerationError(operation, err, payload)

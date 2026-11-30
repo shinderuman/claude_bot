@@ -33,6 +33,7 @@ const (
 type LLMClient interface {
 	GenerateText(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, currentImages []model.Image, temperature float64, operation string) string
 	GenerateJSON(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, operation string, result any) error
+	GenerateExtractedFacts(ctx context.Context, messages []model.Message, maxTokens int64, operation string, facts *[]model.Fact) error
 }
 
 type FactService struct {
@@ -101,7 +102,7 @@ func (s *FactService) isValidFact(fact model.Fact) bool {
 		return false
 	}
 
-	if !hasFactKeyAndValue(fact) {
+	if !fact.HasKeyAndValue() {
 		return false
 	}
 
@@ -112,10 +113,6 @@ func (s *FactService) isValidFact(fact model.Fact) bool {
 	}
 
 	return true
-}
-
-func hasFactKeyAndValue(fact model.Fact) bool {
-	return strings.TrimSpace(fact.Key) != "" && strings.TrimSpace(fact.Value) != ""
 }
 
 func (s *FactService) logFactSaved(fact model.Fact) {

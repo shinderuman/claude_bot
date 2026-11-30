@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -114,6 +115,41 @@ func TestGenerateJSONRetriesOnlyMalformedFunctionCallsAsText(t *testing.T) {
 			}
 			if got != wantResult || p.structuredCalls != 1 || p.contentCalls != wantTextCalls {
 				t.Fatalf("result = %q, requests = %d structured and %d text", got, p.structuredCalls, p.contentCalls)
+			}
+		})
+	}
+}
+
+func TestGenerateJSONRecoversFactsWhenOrdinaryResponseIsIncomplete(t *testing.T) {
+	const diagnostic = `[{"key":"complete","value":"保つ本文"},{"key":"cut","value":"途中`
+	const incomplete = "```json\n" + `[{"key":"cut","value":"最後まで生成されなかった`
+	for _, tc := range []struct {
+		name, diagnostic, normal, wantKey string
+	}{
+		{"use complete diagnostic fact", diagnostic, incomplete, "complete"},
+		{"prefer valid ordinary response", diagnostic, `[{"key":"normal","value":"通常生成"}]`, "normal"},
+		{"ignore empty diagnostic fact", `[{"key":" ","value":"empty"},{"key":"cut`, incomplete, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &structuredProviderMock{
+				structured: tc.diagnostic, content: tc.normal, structuredErr: provider.ErrMalformedFunctionCall,
+			}
+			var facts []model.Fact
+			err := structuredTestClient(p).GenerateJSON(t.Context(), nil, prompts.Messages.System.FactExtraction, 100, "ファクトアーカイブ", &facts)
+			if p.structuredCalls != 1 || p.contentCalls != 1 {
+				t.Fatalf("requests = %d structured, %d text", p.structuredCalls, p.contentCalls)
+			}
+			if tc.wantKey == "" {
+				if err == nil || !strings.HasSuffix(err.Error(), "\nJSON: "+tc.normal) || len(facts) != 0 {
+					t.Fatalf("facts = %+v, error = %v", facts, err)
+				}
+				return
+			}
+			if err != nil || len(facts) != 1 || facts[0].Key != tc.wantKey {
+				t.Fatalf("facts = %+v, error = %v, want %q", facts, err, tc.wantKey)
+			}
+			if tc.wantKey == "complete" && facts[0].Value != "保つ本文" {
+				t.Fatalf("restored value = %q", facts[0].Value)
 			}
 		})
 	}
@@ -350,5 +386,111 @@ func TestStructuredRequestRetriesTransientFailureWithoutTextFallback(t *testing.
 	got := generateJSONForTest(t.Context(), client, prompts.Messages.System.FactQuery)
 	if got != result || calls.Load() != 2 {
 		t.Fatalf("GenerateJSON = %q, API requests = %d, want %q and 2 requests", got, calls.Load(), result)
+	}
+}
+
+func TestAnthropicEmptyOutputAtTokenLimitUsesText(t *testing.T) {
+	const result = `[{"key":"archive","value":"通常生成"}]`
+	for _, tc := range []struct {
+		name, stopReason, content string
+		wantText                  bool
+	}{
+		{"empty at token limit", "max_tokens", "[]", true},
+		{"empty after ordinary stop", "end_turn", "[]", false},
+		{"nonempty at token limit", "max_tokens", `[{"type":"text","text":"partial"}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := `{"content":` + tc.content + `,"stop_reason":"` + tc.stopReason + `","usage":{"output_tokens":2048}}`
+			var attempts []bool
+			stubDefaultTransport(t, func(req *http.Request) (*http.Response, error) {
+				var payload struct {
+					Tools     []json.RawMessage
+					MaxTokens int `json:"max_tokens"`
+				}
+				if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+					return nil, err
+				}
+				if payload.MaxTokens != 2048 {
+					t.Errorf("max_tokens = %d, want 2048", payload.MaxTokens)
+				}
+				hasTools := len(payload.Tools) > 0
+				attempts = append(attempts, hasTools)
+				if hasTools {
+					return stubResponse(req, http.StatusOK, "application/json", response), nil
+				}
+				plainResponse := `{"content":[{"type":"text","text":` + strconv.Quote(result) + `}],"stop_reason":"end_turn"}`
+				return stubResponse(req, http.StatusOK, "application/json", plainResponse), nil
+			})
+			client, err := NewClient(&config.Config{
+				LLMProvider: config.LLMProviderClaude, LLMMaxConcurrency: 1,
+				AnthropicBaseURL: "https://openrouter.ai/api", AnthropicAuthToken: "test-token",
+				AnthropicModel: "deepseek/deepseek-v3.2",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got json.RawMessage
+			err = client.GenerateJSON(t.Context(), []model.Message{{Role: model.RoleUser, Content: "archive"}},
+				prompts.Messages.System.FactExtraction, 2048, "ファクトアーカイブ", &got)
+			if tc.wantText {
+				if err != nil || string(got) != result || len(attempts) != 2 || !attempts[0] || attempts[1] {
+					t.Fatalf("result = %q, error = %v, tool requests = %v", got, err, attempts)
+				}
+			} else if err == nil || !strings.HasSuffix(err.Error(), "\n応答JSON: "+response) || len(attempts) != 1 || !attempts[0] {
+				t.Fatalf("expected only the structured request and the raw response, error = %v, tool requests = %v", err, attempts)
+			}
+		})
+	}
+}
+
+func TestAnthropicStructuredRequestHandlesOpenRouterResponses(t *testing.T) {
+	const unavailable = `{"type":"error","error":{"type":"api_error","message":"Request failed: Unknown error.","error_type":"provider_unavailable"},"request_id":"gen-1796113605-R53Y06UMqeVsARaM8paK"}`
+	const textResult = `{"id":"msg_Z4Jl4pYOUo2HvWm2yh7F","type":"message","role":"assistant","container":null,"content":[{"type":"text","text":"[]","citations":[]}],"model":"google/gemma-4-26b-a4b-it","stop_reason":"end_turn","stop_details":null,"stop_sequence":null,"usage":{"input_tokens":815,"output_tokens":2,"output_tokens_details":{"thinking_tokens":0},"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"cache_creation":null,"inference_geo":null,"server_tool_use":null,"service_tier":null,"speed":"standard","cost":0.00010675,"is_byok":false,"cost_details":{"upstream_inference_cost":0.00010675,"upstream_inference_prompt_cost":0.00010595,"upstream_inference_completions_cost":8e-7}},"context_management":null,"provider":"Venice"}`
+	for _, tc := range []struct {
+		name, model, first, wantError string
+		retries, wantRequests         int
+	}{
+		{"text is the result", "google/gemma-4-26b-a4b-it", textResult, "", 0, 1},
+		{"retry unavailable provider", "deepseek/deepseek-v3.2", unavailable, "", 1, 2},
+		{"keep unavailable provider response", "deepseek/deepseek-v3.2", unavailable, "provider_unavailable", 0, 1},
+		{"keep invalid text response", "google/gemma-4-26b-a4b-it", strings.Replace(textResult, `"text":"[]"`, `"text":"invalid JSON"`, 1), "テキスト応答の検証失敗", 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			stubDefaultTransport(t, func(req *http.Request) (*http.Response, error) {
+				var payload struct{ Tools []json.RawMessage }
+				if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+					return nil, err
+				}
+				if len(payload.Tools) == 0 {
+					t.Error("unexpected ordinary generation request")
+				}
+				requests++
+				body := tc.first
+				if requests == 2 {
+					body = `{"type":"message","content":[{"type":"tool_use","name":"submit_json_result","input":{"result":[]}}],"stop_reason":"tool_use"}`
+				}
+				return stubResponse(req, http.StatusOK, "application/json", body), nil
+			})
+			client, err := NewClient(&config.Config{
+				LLMProvider: config.LLMProviderClaude, LLMMaxConcurrency: 1, LLMMaxRetries: tc.retries,
+				AnthropicBaseURL: "https://openrouter.ai/api", AnthropicAuthToken: "test-token", AnthropicModel: tc.model,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []model.Fact
+			err = client.GenerateExtractedFacts(t.Context(), []model.Message{{Role: model.RoleUser, Content: "投稿"}}, 1024, "投稿ファクト抽出", &got)
+			if requests != tc.wantRequests {
+				t.Fatalf("requests = %d, want %d", requests, tc.wantRequests)
+			}
+			if tc.wantError == "" {
+				if err != nil || got == nil || len(got) != 0 {
+					t.Fatalf("facts = %+v, error = %v, want an empty array", got, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "\n応答JSON: "+tc.first) {
+				t.Fatalf("error = %v, want %q and the raw response", err, tc.wantError)
+			}
+		})
 	}
 }

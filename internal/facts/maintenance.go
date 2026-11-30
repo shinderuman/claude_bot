@@ -192,7 +192,7 @@ func (s *FactService) generateArchiveFacts(ctx context.Context, target string, f
 			return nil, fmt.Errorf("%s のアーカイブ結果が空です", batchLabel)
 		}
 		for _, archive := range chunkArchives {
-			if !hasFactKeyAndValue(archive) {
+			if !archive.HasKeyAndValue() {
 				return nil, fmt.Errorf("%s のアーカイブ結果にキーや値がありません", batchLabel)
 			}
 		}

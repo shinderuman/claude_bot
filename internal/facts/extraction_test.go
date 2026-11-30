@@ -87,6 +87,8 @@ func TestURLFactExtractionSavesFactsFromRepairableJSON(t *testing.T) {
 		{"missing opening brace", `[{"target":"__general__","target_username":"example.com","key":"news","value":"先頭: \"[例]\""} ,
   "value" : "二番目の事実","key":"news","target":"__general__","target_username":"example.com"}]`,
 			[]string{`先頭: "[例]"`, "二番目の事実"}},
+		{"second fact has no key", `[{"target":"__general__","target_username":"example.com","key":"knowledge","value":"有効な事実"},{"target":"__general__","target_username":"example.com","value":"キーのない項目"}]`,
+			[]string{"有効な事実"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockFactLLMResponse(t, tc.response)

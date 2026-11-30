@@ -11,6 +11,8 @@ import (
 var (
 	ErrInvalidStructuredOutput = errors.New("JSON不正")
 	ErrMalformedFunctionCall   = errors.New("malformed function call")
+	ErrToolCallOutputLimit     = errors.New("tool call reached output token limit")
+	ErrTextInsteadOfToolCall   = errors.New("tool call returned text")
 	ErrResponseTooShort        = errors.New("response too short")
 )
 
