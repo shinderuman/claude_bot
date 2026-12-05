@@ -73,6 +73,12 @@ func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content s
 		return nil
 	}
 
+	if schema.Type == "array" {
+		if repaired := repairJSONArray(content); repaired != "" && repaired != content && decode(repaired) == nil {
+			return nil
+		}
+	}
+
 	var syntaxErr *json.SyntaxError
 	if !errors.As(err, &syntaxErr) {
 		if schema.Type == "array" {
@@ -81,11 +87,6 @@ func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content s
 			}
 		}
 		return err
-	}
-	if schema.Type == "array" {
-		if repaired := repairJSONArray(content); repaired != "" && decode(repaired) == nil {
-			return nil
-		}
 	}
 	if repairJSON(content, decode) {
 		return nil
@@ -152,8 +153,13 @@ func recoverMalformedFactArray(schema *provider.StructuredSchema, content string
 }
 
 func repairJSONArray(content string) string {
-	rest, ok := strings.CutPrefix(strings.TrimLeft(content, jsonWhitespace), "[")
+	content = strings.TrimLeft(content, jsonWhitespace)
+	rest, ok := strings.CutPrefix(content, "[")
 	if !ok {
+		objects := strings.TrimLeft(strings.TrimPrefix(content, "submit"), jsonWhitespace)
+		if strings.HasPrefix(objects, "{") {
+			return "[" + objects + "]"
+		}
 		return ""
 	}
 	var repaired strings.Builder
