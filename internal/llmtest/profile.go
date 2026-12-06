@@ -38,7 +38,7 @@ func runProfileUpdate(cfg *config.Config) error {
 	safeBody := mockClient.TruncateToSafeProfileBody(formattedBody)
 
 	log.Println("UpdateProfileWithFields呼び出し（シミュレーション）...")
-	if err := mockClient.UpdateProfileWithFields(ctx, cfg, safeBody, dummyAuthKey); err != nil {
+	if err := mockClient.UpdateProfileWithFields(ctx, cfg, safeBody, dummyAuthKey, cfg.ModelID()); err != nil {
 		return fmt.Errorf("UpdateProfileWithFieldsエラー: %w", err)
 	}
 

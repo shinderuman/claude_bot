@@ -71,8 +71,8 @@ func TestGenerateStructuredContentKeepsOriginalErrorResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer sdkClient.Close()
-			client := &Client{model: sdkClient.GenerativeModel("gemini-test")}
-			result, _, err := client.GenerateStructuredContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "test"}},
+			client := &Client{client: sdkClient}
+			result, _, err := client.GenerateStructuredContent(t.Context(), "gemini-test", []model.Message{{Role: model.RoleUser, Content: "test"}},
 				"system", 100, nil, 0, &provider.StructuredSchema{Type: "array"})
 			wantBody := tt.body
 			if tt.wantBody != "" {

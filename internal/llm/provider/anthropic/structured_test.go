@@ -83,7 +83,7 @@ func TestGenerateStructuredContentDoesNotFallbackOnAPIError(t *testing.T) {
 	}).(*Client)
 
 	_, _, err := client.GenerateStructuredContent(
-		context.Background(),
+		context.Background(), "test-model",
 		[]model.Message{{Role: model.RoleUser, Content: "query"}},
 		"system",
 		100,

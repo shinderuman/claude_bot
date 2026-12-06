@@ -20,6 +20,8 @@ type MockLLMClient struct {
 	GenerateTextFunc func(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, currentImages []model.Image, temperature float64) string
 }
 
+func (m *MockLLMClient) ModelID() string { return "test-model" }
+
 func (m *MockLLMClient) GenerateText(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, currentImages []model.Image, temperature float64, _ string) string {
 	if m.GenerateTextFunc != nil {
 		return m.GenerateTextFunc(ctx, messages, systemPrompt, maxTokens, currentImages, temperature)

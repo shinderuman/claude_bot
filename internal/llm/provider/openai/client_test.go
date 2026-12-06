@@ -89,7 +89,6 @@ func newTestClient(t *testing.T, handler roundTripFunc, credentialPath string) *
 	endpoints := siwc.Endpoints{AuthBaseURL: "https://auth.test", APIBaseURL: "https://api.test"}
 	httpClient := stubHTTPClient(handler)
 	return &Client{
-		model:      "test-model",
 		apiBaseURL: "https://api.test",
 		session:    siwc.NewSession(credentialPath, endpoints, httpClient),
 		httpClient: httpClient,
@@ -172,7 +171,7 @@ func TestGenerateContentSendsOfficialRequestShape(t *testing.T) {
 		{Role: model.RoleAssistant, Content: "どうしました"},
 		{Role: model.RoleUser, Content: "調子はどう？"},
 	}
-	content, payload, err := client.GenerateContent(t.Context(), messages, "システムプロンプト", 100, nil, 0.5)
+	content, payload, err := client.GenerateContent(t.Context(), "test-model", messages, "システムプロンプト", 100, nil, 0.5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +236,7 @@ func TestGenerateContentSendsImagesOnLastUserMessage(t *testing.T) {
 	}, credentialPath)
 
 	images := []model.Image{{Data: "aW1hZ2U=", MediaType: "image/png"}}
-	_, _, err := client.GenerateContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "この画像は何ですか"}}, "", 100, images, 0)
+	_, _, err := client.GenerateContent(t.Context(), "test-model", []model.Message{{Role: model.RoleUser, Content: "この画像は何ですか"}}, "", 100, images, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +276,7 @@ func TestGenerateContentRefreshesExpiredTokenBeforeRequest(t *testing.T) {
 		return jsonHTTPResponse(req, http.StatusNotFound, "{}"), nil
 	}, credentialPath)
 
-	_, _, err := client.GenerateContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
+	_, _, err := client.GenerateContent(t.Context(), "test-model", []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +369,7 @@ func TestGenerateContentStreamFailures(t *testing.T) {
 				return resp, nil
 			}, credentialPath)
 
-			_, _, err := client.GenerateContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
+			_, _, err := client.GenerateContent(t.Context(), "test-model", []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
 			if err == nil {
 				t.Fatal("GenerateContent() succeeded for a failed stream")
 			}
@@ -450,7 +449,7 @@ func TestGenerateContentHTTPFailures(t *testing.T) {
 				return response, nil
 			}, credentialPath)
 
-			_, payload, err := client.GenerateContent(t.Context(), []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
+			_, payload, err := client.GenerateContent(t.Context(), "test-model", []model.Message{{Role: model.RoleUser, Content: "hi"}}, "", 100, nil, 0)
 			if err == nil {
 				t.Fatal("GenerateContent() succeeded for an HTTP failure")
 			}
@@ -499,7 +498,7 @@ func TestStructuredOutputIsNotUsed(t *testing.T) {
 	if client.SupportsStructuredOutput() {
 		t.Fatal("SupportsStructuredOutput() = true")
 	}
-	if _, _, err := client.GenerateStructuredContent(t.Context(), nil, "", 0, nil, 0, nil); err == nil {
+	if _, _, err := client.GenerateStructuredContent(t.Context(), "test-model", nil, "", 0, nil, 0, nil); err == nil {
 		t.Fatal("GenerateStructuredContent() must fail closed")
 	}
 }

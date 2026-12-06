@@ -24,7 +24,6 @@ const MinProfileResponseLength = 50
 
 type Client struct {
 	client *genai.Client
-	model  *genai.GenerativeModel
 	config *config.Config
 }
 
@@ -45,18 +44,14 @@ func NewClient(cfg *config.Config) (provider.Provider, error) {
 		return nil, fmt.Errorf("Geminiクライアント作成エラー: %w", err)
 	}
 
-	modelName := cfg.GeminiModel
-	model := client.GenerativeModel(modelName)
-
 	return &Client{
 		client: client,
-		model:  model,
 		config: cfg,
 	}, nil
 }
 
-func (c *Client) GenerateContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
-	requestModel := c.requestModel(systemPrompt, maxTokens, temperature)
+func (c *Client) GenerateContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
+	requestModel := c.requestModel(modelID, systemPrompt, maxTokens, temperature)
 
 	parts, err := c.buildRequestParts(messages, images)
 	if err != nil {
@@ -71,10 +66,10 @@ func (c *Client) GenerateContent(ctx context.Context, messages []model.Message, 
 	return response, "", err
 }
 
-func (c *Client) requestModel(systemPrompt string, maxTokens int64, temperature float64) *genai.GenerativeModel {
-	requestModel := *c.model
-	configureModel(&requestModel, systemPrompt, maxTokens, temperature)
-	return &requestModel
+func (c *Client) requestModel(modelID, systemPrompt string, maxTokens int64, temperature float64) *genai.GenerativeModel {
+	requestModel := c.client.GenerativeModel(modelID)
+	configureModel(requestModel, systemPrompt, maxTokens, temperature)
+	return requestModel
 }
 
 // ChatSession.SendMessage uses a streaming API whose responses failed to parse with these models.

@@ -39,6 +39,7 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 		{name: "backup probe failure preserves every generation", mode: "sync-only", fail: "backup-probe", wantCode: 1, wantLog: "リモートの facts.json を確認できません"},
 		{name: "backup missing file preserves every generation", mode: "sync-only", fail: "backup-missing", wantLog: "バックアップ対象なし"},
 		{name: "successful backup rotates generations", mode: "sync-only", fail: "backup-success", wantLog: "=== 同期完了 ==="},
+		{name: "sync only changes the selected model", mode: "sync-model", wantLog: "モデル同期: data/.env.claude (claude new-model)"},
 		{name: "backup rotates with missing newest generation", mode: "sync-only", fail: "backup-gap-success", wantLog: "=== 同期完了 ==="},
 		{name: "backup failure after rotating a gap restores generations", mode: "sync-only", fail: "backup-gap-rotation", wantCode: 1, wantLog: "facts.json.1 を更新できません"},
 		{name: "SIGTERM after replacing oldest backup", mode: "sync-only", fail: "backup-term", wantCode: 143, wantLog: "バックアップ中断"},
@@ -101,6 +102,27 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 					}
 				}
 			}
+			const remoteClaude = "LLM_PROVIDER=claude\nANTHROPIC_DEFAULT_MODEL=old-model\nAUTO_POST_INTERVAL_HOURS=1\n"
+			const remoteGemini = "LLM_PROVIDER=gemini\nGEMINI_MODEL=keep-server\n"
+			if tc.mode == "sync-model" {
+				if err := os.MkdirAll(filepath.Join(remote, "data"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				for path, content := range map[string]string{
+					filepath.Join(checkout, "data/.env.claude"): "LLM_PROVIDER=claude\nANTHROPIC_DEFAULT_MODEL=new-model\nAUTO_POST_INTERVAL_HOURS=3\n",
+					filepath.Join(checkout, "data/.env.gemini"): "LLM_PROVIDER=gemini\nGEMINI_MODEL=keep-local\n",
+					filepath.Join(remote, "data/.env.claude"):   remoteClaude,
+					filepath.Join(remote, "data/.env.gemini"):   remoteGemini,
+				} {
+					if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(remote, "claude_bot_bin"), "../../cmd/claude_bot")
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("build model sync binary: %v\n%s", err, out)
+				}
+			}
 			checkBackups := strings.HasPrefix(tc.fail, "backup-")
 			backupGap := strings.HasPrefix(tc.fail, "backup-gap-")
 			if checkBackups {
@@ -127,11 +149,13 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 			}
 			var realRsync string
 			force := strings.HasPrefix(tc.mode, "force-")
-			if force {
+			if force || tc.mode == "sync-model" {
 				realRsync, err = exec.LookPath("rsync")
 				if err != nil {
-					t.Skip("rsync is required for the force-update transfer test")
+					t.Skip("rsync is required for the transfer test")
 				}
+			}
+			if force {
 				if err := os.MkdirAll(filepath.Join(remote, "data"), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -193,7 +217,10 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 			cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "TEST_REMOTE=" + remote, "TEST_FAIL=" + tc.fail, "TEST_RSYNC=" + realRsync, "TEST_OVERLAP_CHECKOUT=" + overlapCheckout, "TEST_EXECUTABLE=" + testExecutable}
 			keys := "\x1b[B\n\n"
 			if tc.mode == "sync-only" {
-				keys = "\n"
+				keys = "\n \x1b[B \n"
+			}
+			if tc.mode == "sync-model" {
+				keys = "\n\x1b[B \n"
 			}
 			if tc.mode == "maintenance" {
 				keys = "\x1b[B\x1b[B\n\n"
@@ -212,6 +239,18 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 			}
 			if !strings.Contains(output, tc.wantLog) {
 				t.Fatalf("deploy output does not match outcome\n%s", output)
+			}
+			if tc.mode == "sync-model" {
+				for path, want := range map[string]string{
+					filepath.Join(remote, "data/.env.claude"):   strings.Replace(remoteClaude, "old-model", "new-model", 1),
+					filepath.Join(remote, "data/.env.gemini"):   remoteGemini,
+					filepath.Join(checkout, "data/.env.gemini"): "LLM_PROVIDER=gemini\nGEMINI_MODEL=keep-local\n",
+				} {
+					if data, err := os.ReadFile(path); err != nil || string(data) != want {
+						t.Fatalf("%s = %q (%v), want %q", path, data, err, want)
+					}
+				}
+				return
 			}
 			if checkBackups {
 				if strings.HasPrefix(tc.fail, "backup-term") {
@@ -562,19 +601,25 @@ case "${0##*/}" in
             echo "同期失敗のモック" >&2
             exit 23
         fi
+        exclude_env=false
         for arg do
             previous="${last:-}"
             last="$arg"
+            if [ "$arg" = '--exclude=/.env*' ]; then exclude_env=true; fi
             if [ "$previous" = -e ]; then
                 remote_shell="$arg"
             fi
         done
         /bin/sh -ec "$remote_shell example.test test -d data"
-        if [ "$previous" = data/ ]; then
+        if [ "$previous" = data/ ] && [ "$exclude_env" = false ]; then
             cp data/.env.* "$TEST_REMOTE/data/"
         fi
         ;;
     go)
+        if [ "$1" = run ]; then
+            shift 2
+            exec "$TEST_REMOTE/claude_bot_bin" "$@"
+        fi
         cat > claude_bot_bin <<'BOT'
 #!/bin/sh
 set -eu

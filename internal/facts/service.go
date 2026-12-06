@@ -31,6 +31,7 @@ const (
 )
 
 type LLMClient interface {
+	ModelID() string
 	GenerateText(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, currentImages []model.Image, temperature float64, operation string) string
 	GenerateJSON(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, operation string, result any) error
 	GenerateExtractedFacts(ctx context.Context, messages []model.Message, maxTokens int64, operation string, facts *[]model.Fact) error

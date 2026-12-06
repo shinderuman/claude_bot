@@ -108,7 +108,7 @@ func (s *FactService) GenerateAndSaveBotProfile(ctx context.Context, facts []mod
 	formattedBody := s.mastodonClient.FormatProfileBody(profileText)
 	safeBody := s.mastodonClient.TruncateToSafeProfileBody(formattedBody)
 
-	if err := s.mastodonClient.UpdateProfileWithFields(ctx, s.config, safeBody, authKey); err != nil {
+	if err := s.mastodonClient.UpdateProfileWithFields(ctx, s.config, safeBody, authKey, s.llmClient.ModelID()); err != nil {
 		return fmt.Errorf("Mastodonプロフィール更新エラー: %w", err)
 	}
 

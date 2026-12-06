@@ -33,7 +33,7 @@ type MockProvider struct {
 	GenerateContentFunc func(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error)
 }
 
-func (m *MockProvider) GenerateContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
+func (m *MockProvider) GenerateContent(ctx context.Context, _ string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
 	if m.GenerateContentFunc != nil {
 		return m.GenerateContentFunc(ctx, messages, systemPrompt, maxTokens, images, temperature)
 	}
@@ -299,7 +299,7 @@ func TestClient_adjustForGemma(t *testing.T) {
 			}
 			client := &Client{config: cfg}
 
-			outMsgs, outSystem := client.adjustForGemma(tt.messages, tt.systemPrompt)
+			outMsgs, outSystem := client.adjustForGemma(tt.modelName, tt.messages, tt.systemPrompt)
 
 			if outSystem != tt.expectSystem {
 				t.Errorf("adjustForGemma() systemPrompt = %v, want %v", outSystem, tt.expectSystem)
@@ -391,7 +391,7 @@ func TestClient_shouldApplyGemmaWorkaround(t *testing.T) {
 			}
 			client := &Client{config: cfg}
 
-			got := client.shouldApplyGemmaWorkaround(tt.messages, tt.systemPrompt)
+			got := client.shouldApplyGemmaWorkaround(tt.modelName, tt.messages, tt.systemPrompt)
 			if got != tt.want {
 				t.Errorf("shouldApplyGemmaWorkaround() = %v, want %v", got, tt.want)
 			}

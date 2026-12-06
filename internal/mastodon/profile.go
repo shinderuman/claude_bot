@@ -46,14 +46,14 @@ func (c *Client) TruncateToSafeProfileBody(text string) string {
 	return truncateText(text, limit)
 }
 
-func (c *Client) UpdateProfileWithFields(ctx context.Context, cfg *config.Config, body string, authKey string) error {
+func (c *Client) UpdateProfileWithFields(ctx context.Context, cfg *config.Config, body, authKey, modelID string) error {
 	currentUser, err := c.GetAccountCurrentUser(ctx)
 	if err != nil {
 		return err
 	}
 
 	note := body + DisclaimerText
-	fields := c.BuildProfileFields(cfg, currentUser.Fields, authKey)
+	fields := c.BuildProfileFields(cfg, currentUser.Fields, authKey, modelID)
 	_, err = c.client.AccountUpdate(ctx, &gomastodon.Profile{Note: &note, Fields: &fields})
 	if err != nil && errorNotifier != nil {
 		go errorNotifier("プロフィール更新エラー", err.Error())
@@ -61,7 +61,7 @@ func (c *Client) UpdateProfileWithFields(ctx context.Context, cfg *config.Config
 	return err
 }
 
-func (c *Client) BuildProfileFields(cfg *config.Config, currentFields []gomastodon.Field, authKey string) []gomastodon.Field {
+func (c *Client) BuildProfileFields(cfg *config.Config, currentFields []gomastodon.Field, authKey, modelID string) []gomastodon.Field {
 	var newFields []gomastodon.Field
 
 	targetKeys := map[string]struct{}{
@@ -105,20 +105,10 @@ func (c *Client) BuildProfileFields(cfg *config.Config, currentFields []gomastod
 		Value: lastUpdated,
 	})
 
-	var modelName string
-	switch cfg.LLMProvider {
-	case config.LLMProviderGemini:
-		modelName = cfg.GeminiModel
-	case config.LLMProviderClaude:
-		modelName = cfg.AnthropicModel
-	case config.LLMProviderOpenAI:
-		modelName = cfg.OpenAIModel
-	}
-
-	if modelName != "" {
+	if modelID != "" {
 		newFields = append(newFields, gomastodon.Field{
 			Name:  ProfileFieldModelName,
-			Value: modelName,
+			Value: modelID,
 		})
 	}
 

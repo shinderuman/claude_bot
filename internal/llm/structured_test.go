@@ -22,8 +22,8 @@ import (
 
 func (m *MockProvider) SupportsStructuredOutput() bool { return true }
 
-func (m *MockProvider) GenerateStructuredContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
-	return m.GenerateContent(ctx, messages, systemPrompt, maxTokens, images, temperature)
+func (m *MockProvider) GenerateStructuredContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
+	return m.GenerateContent(ctx, modelID, messages, systemPrompt, maxTokens, images, temperature)
 }
 
 type structuredProviderMock struct {
@@ -38,14 +38,14 @@ type structuredProviderMock struct {
 
 func (m *structuredProviderMock) SupportsStructuredOutput() bool { return !m.textOnly }
 
-func (m *structuredProviderMock) GenerateContent(context.Context, []model.Message, string, int64, []model.Image, float64) (string, string, error) {
+func (m *structuredProviderMock) GenerateContent(context.Context, string, []model.Message, string, int64, []model.Image, float64) (string, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.contentCalls++
 	return m.content, "{}", nil
 }
 
-func (m *structuredProviderMock) GenerateStructuredContent(context.Context, []model.Message, string, int64, []model.Image, float64, *provider.StructuredSchema) (string, string, error) {
+func (m *structuredProviderMock) GenerateStructuredContent(context.Context, string, []model.Message, string, int64, []model.Image, float64, *provider.StructuredSchema) (string, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.structuredCalls++

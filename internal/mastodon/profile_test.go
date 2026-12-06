@@ -50,7 +50,7 @@ func TestBuildProfileFields(t *testing.T) {
 		{Name: "Existing", Value: "Val"},
 	}
 
-	got := c.BuildProfileFields(cfg, existingFields, authKey)
+	got := c.BuildProfileFields(cfg, existingFields, authKey, cfg.ModelID())
 
 	if len(got) != 5 {
 		t.Fatalf("Expected 5 fields, got %d", len(got))
@@ -145,7 +145,7 @@ func TestUpdateProfilePublishesNoteAndFieldsTogether(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(Config{Server: server.URL})
-	if err := client.UpdateProfileWithFields(t.Context(), &config.Config{Timezone: "UTC"}, "new profile", "new"); err != nil {
+	if err := client.UpdateProfileWithFields(t.Context(), &config.Config{Timezone: "UTC"}, "new profile", "new", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := updates.Load(); got != 1 {

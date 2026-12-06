@@ -21,7 +21,6 @@ const requestTimeout = 60 * time.Second
 var errStructuredOutputUnsupported = errors.New("OpenAIの構造化出力は未対応")
 
 type Client struct {
-	model      string
 	apiBaseURL string
 	session    *siwc.Session
 	httpClient *http.Client
@@ -47,7 +46,6 @@ func NewClient(cfg *config.Config) (provider.Provider, error) {
 	httpClient := siwc.NewHTTPClient(requestTimeout)
 	session := siwc.NewSession(credentialPath, endpoints, httpClient)
 	return &Client{
-		model:      cfg.OpenAIModel,
 		apiBaseURL: endpoints.APIBaseURL,
 		session:    session,
 		httpClient: httpClient,
@@ -58,12 +56,12 @@ func (c *Client) SupportsStructuredOutput() bool {
 	return false
 }
 
-func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
+func (c *Client) GenerateStructuredContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
 	return "", "", errStructuredOutputUnsupported
 }
 
-func (c *Client) GenerateContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
-	body, err := buildRequestBody(c.model, messages, systemPrompt, images)
+func (c *Client) GenerateContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
+	body, err := buildRequestBody(modelID, messages, systemPrompt, images)
 	if err != nil {
 		return "", "", err
 	}

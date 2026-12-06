@@ -45,9 +45,9 @@ func NewClient(cfg *config.Config) provider.Provider {
 	}
 }
 
-func (c *Client) GenerateContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
+func (c *Client) GenerateContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64) (string, string, error) {
 	params := anthropic.MessageNewParams{
-		Model:       anthropic.Model(c.config.AnthropicModel),
+		Model:       anthropic.Model(modelID),
 		MaxTokens:   maxTokens,
 		Messages:    convertMessages(messages, images),
 		Temperature: anthropic.Float(temperature),

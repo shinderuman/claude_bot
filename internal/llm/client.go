@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"claude_bot/internal/config"
@@ -27,6 +28,7 @@ type Client struct {
 	provider  provider.Provider
 	config    *config.Config
 	semaphore chan struct{}
+	modelID   atomic.Pointer[string]
 
 	rateLimitMu                 sync.Mutex
 	lastRateLimitNotif          time.Time
@@ -62,6 +64,17 @@ func NewClient(cfg *config.Config) (*Client, error) {
 	}, nil
 }
 
+func (c *Client) ModelID() string {
+	if id := c.modelID.Load(); id != nil {
+		return *id
+	}
+	return c.config.ModelID()
+}
+
+func (c *Client) SetModelID(id string) {
+	c.modelID.Store(&id)
+}
+
 func (c *Client) GenerateResponse(ctx context.Context, session *model.Session, conversation *model.Conversation, relevantFacts, botProfile string, currentImages []model.Image) string {
 	var sessionSummary string
 	if session != nil {
@@ -93,13 +106,14 @@ func (c *Client) generate(ctx context.Context, messages []model.Message, systemP
 		return "", fmt.Errorf("待機中のLLMリクエスト取消: %w", ctx.Err())
 	}
 
-	msgs, sysPrompt := c.adjustForGemma(messages, systemPrompt)
+	modelID := c.ModelID()
+	msgs, sysPrompt := c.adjustForGemma(modelID, messages, systemPrompt)
 	useTools := schema != nil && c.provider.SupportsStructuredOutput()
 	var functionCallErr error
 	var functionCallResult string
 	content, payload, err := c.executeWithRetry(ctx, operation, func() (string, string, error) {
 		if useTools {
-			content, payload, err := c.provider.GenerateStructuredContent(ctx, msgs, sysPrompt, maxTokens, currentImages, temperature, schema)
+			content, payload, err := c.provider.GenerateStructuredContent(ctx, modelID, msgs, sysPrompt, maxTokens, currentImages, temperature, schema)
 			if errors.Is(err, provider.ErrTextInsteadOfToolCall) {
 				functionCallErr = err
 				return content, payload, nil
@@ -111,7 +125,7 @@ func (c *Client) generate(ctx context.Context, messages []model.Message, systemP
 			functionCallResult = content
 			useTools = false
 		}
-		return c.provider.GenerateContent(ctx, msgs, sysPrompt, maxTokens, currentImages, temperature)
+		return c.provider.GenerateContent(ctx, modelID, msgs, sysPrompt, maxTokens, currentImages, temperature)
 	})
 	if err == nil && schema != nil {
 		content, err = decodeGeneratedJSON(schema, systemPrompt, content, functionCallResult, result)
@@ -131,8 +145,8 @@ func (c *Client) generate(ctx context.Context, messages []model.Message, systemP
 	return content, err
 }
 
-func (c *Client) adjustForGemma(messages []model.Message, systemPrompt string) ([]model.Message, string) {
-	if !c.shouldApplyGemmaWorkaround(messages, systemPrompt) {
+func (c *Client) adjustForGemma(modelID string, messages []model.Message, systemPrompt string) ([]model.Message, string) {
+	if !c.shouldApplyGemmaWorkaround(modelID, messages, systemPrompt) {
 		return messages, systemPrompt
 	}
 
@@ -142,11 +156,11 @@ func (c *Client) adjustForGemma(messages []model.Message, systemPrompt string) (
 	return newMessages, ""
 }
 
-func (c *Client) shouldApplyGemmaWorkaround(messages []model.Message, systemPrompt string) bool {
+func (c *Client) shouldApplyGemmaWorkaround(modelID string, messages []model.Message, systemPrompt string) bool {
 	if c.config.LLMProvider != config.LLMProviderClaude {
 		return false
 	}
-	if !strings.Contains(strings.ToLower(c.config.AnthropicModel), ModelKeywordGemma) {
+	if !strings.Contains(strings.ToLower(modelID), ModelKeywordGemma) {
 		return false
 	}
 	if systemPrompt == "" {

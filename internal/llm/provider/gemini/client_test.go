@@ -55,17 +55,17 @@ func TestGenerateContentShortResponsePolicy(t *testing.T) {
 	}
 	defer modelClient.Close()
 	client := &Client{
-		model:  modelClient.GenerativeModel("gemini-test"),
+		client: modelClient,
 		config: &config.Config{},
 	}
 	messages := []model.Message{{Role: model.RoleUser, Content: "Hi"}}
 
-	got, _, err := client.GenerateContent(ctx, messages, "", 100, nil, 0)
+	got, _, err := client.GenerateContent(ctx, "gemini-test", messages, "", 100, nil, 0)
 	if err != nil || got != "短い" {
 		t.Fatalf("ordinary response = %q, %v", got, err)
 	}
 	profileCtx := context.WithValue(ctx, model.ContextKeyIsProfileGeneration, true)
-	_, _, err = client.GenerateContent(profileCtx, messages, "", 100, nil, 0)
+	_, _, err = client.GenerateContent(profileCtx, "gemini-test", messages, "", 100, nil, 0)
 	if !errors.Is(err, provider.ErrResponseTooShort) || !strings.Contains(err.Error(), `応答 "短い"`) || !strings.Contains(err.Error(), genai.FinishReasonMaxTokens.String()) || requests.Load() != 2 {
 		t.Fatalf("profile error = %v, requests = %d", err, requests.Load())
 	}

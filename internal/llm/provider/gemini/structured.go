@@ -40,8 +40,8 @@ func (t structuredResponseTransport) RoundTrip(req *http.Request) (*http.Respons
 
 func (c *Client) SupportsStructuredOutput() bool { return true }
 
-func (c *Client) GenerateStructuredContent(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
-	requestModel := c.requestModel(systemPrompt, maxTokens, temperature)
+func (c *Client) GenerateStructuredContent(ctx context.Context, modelID string, messages []model.Message, systemPrompt string, maxTokens int64, images []model.Image, temperature float64, schema *provider.StructuredSchema) (string, string, error) {
+	requestModel := c.requestModel(modelID, systemPrompt, maxTokens, temperature)
 	requestModel.Tools = []*genai.Tool{
 		{
 			FunctionDeclarations: []*genai.FunctionDeclaration{
