@@ -79,21 +79,6 @@ func runResponse(cfg *config.Config, client *llm.Client, factService *facts.Fact
 	}
 	logReply(response)
 
-	if factService != nil && cfg.EnableFactStore {
-		log.Println()
-		log.Println("ファクトを抽出中...")
-		baseFact := model.Fact{
-			SourceID:           "test_source_id",
-			Author:             "user",
-			AuthorUserName:     "TestUser",
-			SourceType:         model.SourceTypeTest,
-			PostAuthor:         "test_post_author",
-			PostAuthorUserName: "TestPostUserName",
-			IsTrusted:          false,
-		}
-		factService.ExtractAndSaveFacts(ctx, message, baseFact)
-		log.Println("ファクト抽出完了")
-	}
 	return nil
 }
 

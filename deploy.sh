@@ -109,17 +109,6 @@ build_bot() {
     echo "  ✓ Botビルド完了"
 }
 
-build_migration() {
-    echo "マイグレーションツールをビルド中..."
-    GOOS=linux GOARCH=amd64 go build -o "migrate_facts" ./cmd/migrate_facts
-    if [ ! -f "migrate_facts" ]; then
-         echo "エラー: マイグレーションツールのビルドに失敗しました"
-         exit 1
-    fi
-    chmod +x "migrate_facts"
-    echo "  ✓ Migrationツールビルド完了"
-}
-
 transfer_bot() {
     local stage="$1" wrapper_file="$2"
     local remote_bin remote_wrapper stage_path
@@ -176,12 +165,6 @@ restore_bot_files() {
     "
 }
 
-install_file_command() {
-    local destination
-    destination=$(shell_quote "$2")
-    printf 'mv -- %s %s && chmod +x %s' "$(shell_quote "$1")" "$destination" "$destination"
-}
-
 create_wrapper_script() {
     local maintenance_stage="$1" filename="wrapper.sh"
     {
@@ -207,14 +190,6 @@ EOF
     } > "$filename"
     chmod +x "$filename"
     echo "$filename"
-}
-
-transfer_migration() {
-    local remote_tool="${REMOTE_DIR}/migrate_facts"
-    echo "マイグレーションツールを転送中..."
-    scp -i "${SFTP_KEY_FILE}" "migrate_facts" "${SFTP_USER}@${REMOTE_HOST}:${remote_tool}.new"
-    ssh -i "${SFTP_KEY_FILE}" "${SFTP_USER}@${REMOTE_HOST}" "$(install_file_command "${remote_tool}.new" "$remote_tool")"
-    rm "migrate_facts"
 }
 
 supervisor_command() {
@@ -630,37 +605,6 @@ run_maintenance_deploy() {
     echo "=== メンテナンスデプロイ完了 ==="
 }
 
-run_migration_deploy() {
-    echo "  → マイグレーションツールのみ"
-    echo ""
-    echo "実行計画:"
-    echo "  ✓ Migrationツールビルド"
-    echo "  ✓ Migrationツール転送"
-    echo "  - データ同期なし"
-    echo ""
-    
-    build_migration
-    transfer_migration
-    
-    echo ""
-    echo "=== マイグレーションツール配備完了 ==="
-}
-
-run_force_facts_update() {
-    echo "  → 強制ファクト更新モード"
-    echo ""
-    echo "⚠ 警告: ローカルの facts.json でリモートのデータを強制的に上書きします。"
-    echo "実行計画:"
-    echo "  - facts.json 強制アップロード"
-    echo ""
-    
-    echo "facts.json を強制アップロード中..."
-    sync_remote --ignore-times "${DATA_DIR}/facts.json" "${REMOTE_HOST}:${DATA_DIR}/facts.json"
-    
-    echo ""
-    echo "=== 強制更新完了 ==="
-}
-
 read_key() {
     local key
     old_stty_cfg=$(stty -g)
@@ -679,31 +623,6 @@ read_key() {
         key="${key}${next_char}"
     fi
     echo -n "$key"
-}
-
-confirm_action() {
-    local prompt="$1"
-    local default_yes="${2:-false}"
-    local selected=$([ "$default_yes" = true ] && echo 0 || echo 1)
-    
-    tput civis >&2
-    echo "$prompt" >&2
-    while true; do
-        if [ "$selected" -eq 0 ]; then
-            printf "\r\033[K > \033[7m[ Yes ]\033[0m\n\r\033[K   [ No  ]\n" >&2
-        else
-            printf "\r\033[K   [ Yes ]\n\r\033[K > \033[7m[ No  ]\033[0m\n" >&2
-        fi
-        local key=$(read_key)
-        case "$key" in
-            $'\x1b\x5b\x41'|$'\x1b\x5b\x42') selected=$((1 - selected)) ;;
-            ""|$'\x0a'|$'\x0d') break ;;
-        esac
-        printf "\033[2A" >&2
-    done
-    tput cnorm >&2
-    echo "" >&2
-    if [ "$selected" -eq 0 ]; then return 0; else return 1; fi
 }
 
 select_menu() {
@@ -830,9 +749,9 @@ main() {
     echo ""
 
     echo "実行モードを選択してください:"
-    local mode=$(select_menu "モード:" "同期のみ" "通常デプロイ (Bot本体)" "メンテナンス実行デプロイ" "マイグレーションデプロイ (ツールのみ)" "強制ファクト更新モード")
+    local mode=$(select_menu "モード:" "同期のみ" "通常デプロイ (Bot本体)" "メンテナンス実行デプロイ")
     
-    if [ "$mode" != 3 ] && [ -L "${DATA_DIR}" ]; then
+    if [ -L "${DATA_DIR}" ]; then
         echo "デプロイ中止: ${DATA_DIR}/ がシンボリックリンクです" >&2
         exit 1
     fi
@@ -841,8 +760,6 @@ main() {
         0) run_sync_only ;;
         1) run_normal_deploy ;;
         2) run_maintenance_deploy ;;
-        3) with_deployment_lock run_migration_deploy ;;
-        4) with_deployment_lock run_force_facts_update ;;
     esac
 }
 

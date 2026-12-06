@@ -66,8 +66,6 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 		{name: "second checkout during file switch", mode: "maintenance", fail: "overlap-install", wantLog: "=== メンテナンスデプロイ完了 ==="},
 		{name: "restart before maintenance stage cleanup", mode: "maintenance", fail: "immediate-restart", wantLog: "started: false -env .env.claude"},
 		{name: "maintenance start failure", mode: "maintenance", fail: "start", wantCode: 1, wantLog: "claude_bot_claude) の開始失敗 (終了コード: 1)"},
-		{name: "force update with newer destination", mode: "force-newer", wantLog: "=== 強制更新完了 ==="},
-		{name: "force update with equal timestamps and sizes", mode: "force-equal", wantLog: "=== 強制更新完了 ==="},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -148,35 +146,10 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 				}
 			}
 			var realRsync string
-			force := strings.HasPrefix(tc.mode, "force-")
-			if force || tc.mode == "sync-model" {
+			if tc.mode == "sync-model" {
 				realRsync, err = exec.LookPath("rsync")
 				if err != nil {
 					t.Skip("rsync is required for the transfer test")
-				}
-			}
-			if force {
-				if err := os.MkdirAll(filepath.Join(remote, "data"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				now := time.Now().Truncate(time.Second)
-				oldTime := now
-				if tc.mode == "force-newer" {
-					oldTime = now.Add(-time.Hour)
-				}
-				for _, file := range []struct {
-					path, content string
-					timestamp     time.Time
-				}{
-					{filepath.Join(checkout, "data", "facts.json"), "[1]\n", oldTime},
-					{filepath.Join(remote, "data", "facts.json"), "[2]\n", now},
-				} {
-					if err := os.WriteFile(file.path, []byte(file.content), 0600); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Chtimes(file.path, file.timestamp, file.timestamp); err != nil {
-						t.Fatal(err)
-					}
 				}
 			}
 			needsOldFiles := strings.HasPrefix(tc.fail, "stop") || strings.HasPrefix(tc.fail, "install")
@@ -224,9 +197,6 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 			}
 			if tc.mode == "maintenance" {
 				keys = "\x1b[B\x1b[B\n\n"
-			}
-			if force {
-				keys = strings.Repeat("\x1b[B", 4) + "\n"
 			}
 			cmd.Stdin = strings.NewReader(keys)
 			rawOutput, err := cmd.CombinedOutput()
@@ -332,13 +302,6 @@ func TestDeployChecksTransferAndSupervisorResults(t *testing.T) {
 				retry.Stdin = strings.NewReader(keys)
 				if output, err := retry.CombinedOutput(); err != nil || !strings.Contains(string(output), "=== デプロイ完了 ===") {
 					t.Fatalf("deployment retry failed: %v\n%s", err, output)
-				}
-				return
-			}
-			if force {
-				data, err := os.ReadFile(filepath.Join(remote, "data", "facts.json"))
-				if err != nil || string(data) != "[1]\n" {
-					t.Fatalf("forced update left destination at %q (%v)\n%s", data, err, output)
 				}
 				return
 			}

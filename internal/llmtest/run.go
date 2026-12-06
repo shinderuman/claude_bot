@@ -1,7 +1,6 @@
 package llmtest
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,9 +12,7 @@ import (
 	"claude_bot/internal/facts"
 	"claude_bot/internal/image"
 	"claude_bot/internal/llm"
-	"claude_bot/internal/model"
 	"claude_bot/internal/store"
-	"claude_bot/internal/util"
 )
 
 var errEmptyReply = errors.New("LLMからの応答がありません")
@@ -26,7 +23,6 @@ func Run(args []string) error {
 	message := flags.String("message", "Hello", "テストメッセージ")
 	imagePath := flags.String("image", "", "画像ファイルパス (responseモード用)")
 	existingSummary := flags.String("existing-summary", "", "既存の要約（summaryモード用）")
-	testFacts := flags.Bool("test-facts", false, "テスト用facts.jsonを使用（data/facts_test.json）")
 	if err := cli.Parse(flags, args); err != nil {
 		return err
 	}
@@ -68,15 +64,11 @@ func Run(args []string) error {
 	case "response":
 		var factService *facts.FactService
 		if cfg.EnableFactStore {
-			factsFile := "data/facts.json"
-			if *testFacts {
-				factsFile = "data/facts_test.json"
-				log.Printf("テストモード: %s を使用します", factsFile)
-			}
-			factStore, err := loadMemoryFacts(factsFile)
+			factStore, err := store.InitializeFactStore(cfg)
 			if err != nil {
 				return err
 			}
+			defer factStore.Close()
 			factService = facts.NewFactService(cfg, factStore, llmClient, nil, nil, nil)
 		}
 		return runResponse(cfg, llmClient, factService, *message, *imagePath)
@@ -97,21 +89,4 @@ func Run(args []string) error {
 	default:
 		return fmt.Errorf("不明なモード: %s (使用可能: response, summary, fact, raw-image, auto-post, conversation, generate-image, error, profile)", *mode)
 	}
-}
-
-func loadMemoryFacts(path string) (*store.FactStore, error) {
-	memoryStore := store.NewMemoryFactStore()
-	loadedFacts, err := util.ReadJSONArray[model.Fact](path)
-	if errors.Is(err, os.ErrNotExist) {
-		log.Printf("Facts file not found, starting with empty memory store: %s", path)
-	} else if err != nil {
-		return nil, err
-	}
-	ctx := context.Background()
-	for _, fact := range loadedFacts {
-		if err := memoryStore.Add(ctx, fact); err != nil {
-			return nil, err
-		}
-	}
-	return store.NewFactStore(memoryStore, path), nil
 }

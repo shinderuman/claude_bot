@@ -20,9 +20,8 @@ const (
 )
 
 type RedisFactStore struct {
-	client     *redis.Client
-	prefix     string
-	expiration time.Duration
+	client *redis.Client
+	prefix string
 }
 
 func NewRedisFactStore(url, prefix string) (*RedisFactStore, error) {
@@ -106,11 +105,6 @@ func (s *RedisFactStore) queueFact(ctx context.Context, pipe redis.Pipeliner, fa
 		Member: timelineMember(fact.Target, hash),
 	})
 	pipe.SAdd(ctx, targetsKey, fact.Target)
-	if s.expiration > 0 {
-		for _, key := range []string{key, timelineKey, targetsKey} {
-			pipe.Expire(ctx, key, s.expiration)
-		}
-	}
 	return nil
 }
 

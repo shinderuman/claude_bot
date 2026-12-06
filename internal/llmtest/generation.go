@@ -92,7 +92,7 @@ func runAutoPost(cfg *config.Config, client *llm.Client) error {
 		return fmt.Errorf("ファクト取得エラー: %w", err)
 	}
 	if len(facts) == 0 {
-		return errors.New("エラー: 一般知識のファクトが見つかりません。facts.jsonを確認してください。")
+		return errors.New("一般知識のファクトが見つかりません")
 	}
 
 	log.Printf("取得したファクト数: %d件", len(facts))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,29 +26,6 @@ func setupRedisStore(t *testing.T) (*RedisFactStore, *miniredis.Miniredis) {
 	}
 
 	return store, mr
-}
-
-func TestRedisFactStoreDeleteAllFacts(t *testing.T) {
-	store, server := setupRedisStore(t)
-	defer store.Close()
-	defer server.Close()
-
-	store.prefix = "test*prefix"
-	const factKeyCount = 205
-	for i := range factKeyCount {
-		server.HSet(fmt.Sprintf("%s:user-%03d", store.prefix, i), "fact", "value")
-	}
-	server.Set(store.prefix+TimelineKey, "index")
-	server.Set(store.prefix+TargetsKey, "index")
-	server.Set("test_other_prefix:keep", "other namespace")
-
-	deleted, err := store.deleteAllFacts(t.Context())
-	if err != nil || deleted != factKeyCount+2 {
-		t.Fatalf("DeleteAllFacts() = %d, %v, want %d, nil", deleted, err, factKeyCount+2)
-	}
-	if keys := server.Keys(); len(keys) != 1 || keys[0] != "test_other_prefix:keep" {
-		t.Fatalf("remaining Redis keys = %q, want only the other namespace", keys)
-	}
 }
 
 func TestRedisFactStore_Workflow(t *testing.T) {
@@ -186,48 +162,6 @@ func TestRedisFactStore_GetAllFacts(t *testing.T) {
 	}
 	if len(all) != 2 {
 		t.Errorf("GetAllFacts returned %d, want 2", len(all))
-	}
-}
-
-func TestRedisFactStoreReplaceAllFacts(t *testing.T) {
-	storage, server := setupRedisStore(t)
-	t.Cleanup(server.Close)
-	t.Cleanup(func() { _ = storage.Close() })
-	ctx := t.Context()
-	old := model.Fact{Target: "old", Key: "topic", Value: "previous"}
-	newFact := model.Fact{Target: "new:target", Key: "topic", Value: "replacement"}
-	if err := storage.Add(ctx, old); err != nil {
-		t.Fatal(err)
-	}
-	server.Set("different:keep", "unrelated")
-
-	if err := storage.ReplaceAllFacts(ctx, []model.Fact{newFact, {Target: "timeline", Key: "topic", Value: "reserved"}}); err == nil {
-		t.Fatal("import with a reserved target succeeded")
-	}
-	all, err := storage.GetAllFacts(ctx)
-	if err != nil || len(all) != 1 || all[0].Value != old.Value {
-		t.Fatalf("existing facts after failed import = %+v, %v", all, err)
-	}
-	for _, key := range server.Keys() {
-		if strings.HasPrefix(key, "claude-migrate-") {
-			t.Fatalf("failed import leaked staging key %q", key)
-		}
-	}
-
-	if err := storage.ReplaceAllFacts(ctx, []model.Fact{newFact, newFact}); err != nil {
-		t.Fatal(err)
-	}
-	recent, err := storage.GetRecent(ctx, 10)
-	if err != nil || len(recent) != 1 || recent[0].Target != newFact.Target || recent[0].Value != newFact.Value {
-		t.Fatalf("timeline after import = %+v, %v", recent, err)
-	}
-	if !server.Exists("different:keep") || server.Exists(storage.targetKey(old.Target)) {
-		t.Fatalf("unexpected keys after import: %q", server.Keys())
-	}
-	for _, key := range server.Keys() {
-		if strings.HasPrefix(key, "claude-migrate-") || server.TTL(key) > 0 {
-			t.Fatalf("key %q retained staging state", key)
-		}
 	}
 }
 

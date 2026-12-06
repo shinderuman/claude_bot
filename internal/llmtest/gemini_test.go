@@ -14,6 +14,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"claude_bot/internal/model"
+	"claude_bot/internal/store"
+
+	"github.com/alicebob/miniredis/v2"
 	"github.com/joho/godotenv"
 )
 
@@ -39,10 +43,8 @@ func TestRunGeminiModesWithoutAnthropicToken(t *testing.T) {
 	if err := os.Mkdir("data", 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"data/facts.json", "data/facts_test.json"} {
-		if err := os.WriteFile(path, []byte("壊れたJSON"), 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile("data/facts.json", []byte("壊れたJSON"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile("image.png", []byte("\x89PNG\r\n\x1a\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -61,7 +63,9 @@ func TestRunGeminiModesWithoutAnthropicToken(t *testing.T) {
 			return
 		}
 		response := `{"candidates":[{"content":{"parts":[{"text":"Geminiの応答本文"}]}}]}`
-		if bytes.Contains(body, []byte("submit_json_result")) {
+		if bytes.Contains(body, []byte("target_candidates")) {
+			response = `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"submit_json_result","args":{"result":{"target_candidates":["asmodeus"],"keys":["answer"]}}}}]}}]}`
+		} else if bytes.Contains(body, []byte("submit_json_result")) {
 			response = `{"candidates":[{"content":{"parts":[{"functionCall":{"name":"submit_json_result","args":{"result":[{"target":"user","key":"answer","value":"Geminiの応答本文"}]}}}]}}]}`
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -108,16 +112,27 @@ func TestRunGeminiModesWithoutAnthropicToken(t *testing.T) {
 	if err := Run([]string{"-mode", "summary", envPath}); err != nil || requests.Load() != before+1 {
 		t.Fatalf("summary with facts enabled returned %v with %d requests", err, requests.Load()-before)
 	}
-	for _, tc := range []struct {
-		flags []string
-		file  string
-	}{
-		{file: "data/facts.json"},
-		{flags: []string{"-test-facts"}, file: "data/facts_test.json"},
-	} {
-		before := requests.Load()
-		if err := Run(append(tc.flags, envPath)); err == nil || !strings.Contains(err.Error(), "parse JSON in "+tc.file) || requests.Load() != before {
-			t.Fatalf("response with invalid %s returned %v with %d requests", tc.file, err, requests.Load()-before)
-		}
+	redis := miniredis.RunT(t)
+	url := "redis://" + redis.Addr()
+	t.Setenv("REDIS_URL", url)
+	t.Setenv("REDIS_FACTS_KEY", "test:facts")
+	factStore, err := store.NewRedisFactStore(url, "test:facts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer factStore.Close()
+	if err := factStore.Add(t.Context(), model.Fact{Target: "asmodeus", Key: "answer", Value: "Redisから読んだファクト"}); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	before = requests.Load()
+	if err := Run([]string{"-mode", "response", envPath}); err != nil || requests.Load() != before+2 {
+		t.Fatalf("response with Redis returned %v with %d requests\n%s", err, requests.Load()-before, &logs)
+	}
+	if !strings.Contains(logs.String(), "Redisから読んだファクト") {
+		t.Fatalf("response did not use the Redis fact: %s", &logs)
+	}
+	if facts, err := factStore.GetAllFacts(t.Context()); err != nil || len(facts) != 1 {
+		t.Fatalf("test response modified Redis: %v, %v", facts, err)
 	}
 }
