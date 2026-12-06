@@ -132,10 +132,6 @@ func (fc *FactCollector) handleStatus(ctx context.Context, status *gomastodon.St
 	if status == nil {
 		return
 	}
-	if fc.config.LLMProvider == config.LLMProviderOpenAI && status.Account.Acct != status.Account.Username {
-		return
-	}
-
 	isPeer := fc.peerDiscoverer.IsPeer(&status.Account)
 
 	if !fc.isCollectableStatus(status, isPeer) {

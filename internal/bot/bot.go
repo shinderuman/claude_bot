@@ -49,12 +49,6 @@ type Bot struct {
 }
 
 func NewBot(cfg *config.Config) (*Bot, error) {
-	if cfg.LLMProvider == config.LLMProviderOpenAI {
-		if err := cfg.ValidateOpenAIBot(); err != nil {
-			return nil, err
-		}
-	}
-
 	history, err := chat.Open(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("会話履歴初期化: %w", err)

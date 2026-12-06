@@ -198,9 +198,6 @@ func LoadConfig() (*Config, error) {
 		if env.err != nil {
 			return nil, env.err
 		}
-		if err := cfg.ValidateOpenAIBot(); err != nil {
-			return nil, err
-		}
 	}
 	return cfg, nil
 }

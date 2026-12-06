@@ -19,6 +19,7 @@ import (
 	"claude_bot/internal/model"
 	"claude_bot/internal/siwc"
 
+	"github.com/alicebob/miniredis/v2"
 	gomastodon "github.com/mattn/go-mastodon"
 )
 
@@ -28,19 +29,48 @@ func (transport botTestTransport) RoundTrip(req *http.Request) (*http.Response, 
 	return transport(req)
 }
 
-func TestChatGPTPlanUsesExistingMastodonReplyRules(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	if err := os.Mkdir("data", 0700); err != nil {
-		t.Fatal(err)
-	}
-	credentialFile := filepath.Join(dir, "openai.json")
+func writeTestPlanCredential(t *testing.T) string {
+	t.Helper()
+	credentialFile := filepath.Join(t.TempDir(), "openai.json")
 	if err := siwc.SaveCredential(credentialFile, &siwc.Credential{
 		AccessToken: "test-plan-token", Scopes: []string{siwc.PlanUsageScope},
 		ExpiresIn: 3600, SavedAt: time.Now(),
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return credentialFile
+}
+
+func TestNewBotStartsChatGPTPlanWithRemoteUsersAndFactCollectionEnabled(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("data", 0700); err != nil {
+		t.Fatal(err)
+	}
+	redis := miniredis.RunT(t)
+	cfg := &config.Config{
+		LLMProvider: config.LLMProviderOpenAI, OpenAIModel: "test-model",
+		OpenAICredentialFile: writeTestPlanCredential(t), LLMMaxConcurrency: 1,
+		RedisURL: "redis://" + redis.Addr(), RedisFactsKey: "test:facts",
+		SessionFileName: "sessions.json", FactStoreFileName: "facts.json",
+		AllowRemoteUsers: true, EnableFactStore: true,
+		FactCollectionEnabled: true, FactCollectionFederated: true, FactCollectionHome: true,
+	}
+	bot, err := NewBot(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bot.factStore.Close()
+	if bot.factCollector == nil {
+		t.Fatal("configured fact collector was not initialized")
+	}
+}
+
+func TestChatGPTPlanUsesExistingMastodonReplyRules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("data", 0700); err != nil {
+		t.Fatal(err)
+	}
+	credentialFile := writeTestPlanCredential(t)
 
 	var requests, posts int
 	originalTransport := http.DefaultTransport

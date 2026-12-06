@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -270,11 +269,5 @@ func TestResolveBroadcastRootID(t *testing.T) {
 				t.Errorf("resolveBroadcastRootID() rootID = %v, want %v", gotRootID, tt.wantRootID)
 			}
 		})
-	}
-}
-
-func TestNewBotRejectsChatGPTPlanWithRemoteUsersEnabled(t *testing.T) {
-	if _, err := NewBot(&config.Config{LLMProvider: config.LLMProviderOpenAI, AllowRemoteUsers: true}); err == nil || !strings.Contains(err.Error(), "ALLOW_REMOTE_USERS") {
-		t.Fatalf("NewBot() with remote users enabled = %v", err)
 	}
 }

@@ -143,29 +143,20 @@ func TestLoadLLMTestConfigUsesOpenAIFromCommonEnvironment(t *testing.T) {
 	}
 }
 
-func TestOpenAIBotAllowsScheduledPostsAndPeerCollection(t *testing.T) {
+func TestOpenAIBotKeepsConfiguredCollectionAndPosting(t *testing.T) {
 	setCompleteEnvironment(t, map[string]string{
-		"LLM_PROVIDER":             "openai",
-		"OPENAI_MODEL":             "gpt-test",
-		"OPENAI_CREDENTIAL_FILE":   "/tmp/openai_credentials.json",
-		"GEMINI_MODEL":             "",
-		"AUTO_POST_INTERVAL_HOURS": "1",
-		"FACT_COLLECTION_ENABLED":  "false",
-		"FACT_COLLECTION_HOME":     "true",
+		"LLM_PROVIDER":              "openai",
+		"OPENAI_MODEL":              "gpt-test",
+		"OPENAI_CREDENTIAL_FILE":    "/tmp/openai_credentials.json",
+		"GEMINI_MODEL":              "",
+		"AUTO_POST_INTERVAL_HOURS":  "1",
+		"ALLOW_REMOTE_USERS":        "false",
+		"FACT_COLLECTION_ENABLED":   "true",
+		"FACT_COLLECTION_FEDERATED": "true",
+		"FACT_COLLECTION_HOME":      "true",
 	})
 	if _, err := LoadLLMTestConfig("../../data/.env.example"); err != nil {
 		t.Fatal(err)
-	}
-	for key, value := range map[string]string{
-		"ALLOW_REMOTE_USERS":      "true",
-		"FACT_COLLECTION_ENABLED": "true",
-	} {
-		t.Run(key, func(t *testing.T) {
-			t.Setenv(key, value)
-			if _, err := LoadConfig(); err == nil {
-				t.Fatal("accepted timeline collection or remote access for the ChatGPT plan")
-			}
-		})
 	}
 	cfg, err := LoadConfig()
 	if err != nil {
@@ -177,7 +168,15 @@ func TestOpenAIBotAllowsScheduledPostsAndPeerCollection(t *testing.T) {
 	if cfg.AutoPostIntervalHours != 1 {
 		t.Fatalf("AutoPostIntervalHours = %d, want 1", cfg.AutoPostIntervalHours)
 	}
-	if !cfg.FactCollectionHome {
-		t.Fatal("home collection was disabled")
+	if cfg.AllowRemoteUsers || !cfg.IsFederatedStreamingEnabled() || !cfg.FactCollectionHome {
+		t.Fatal("OpenAI configuration changed the configured mention or collection settings")
+	}
+	t.Setenv("ALLOW_REMOTE_USERS", "true")
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AllowRemoteUsers || !cfg.IsFederatedStreamingEnabled() {
+		t.Fatal("OpenAI configuration must support remote users and fact collection together")
 	}
 }

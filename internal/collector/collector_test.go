@@ -61,13 +61,13 @@ func TestReserveHourlyProcessingSlotReleasesExpiredCapacity(t *testing.T) {
 	}
 }
 
-func TestChatGPTPlanCollectsHomeEventsFromLocalPeers(t *testing.T) {
+func TestChatGPTPlanQueuesHomeEventsFromPeers(t *testing.T) {
 	key, err := discovery.GetPeerAuthKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
-		LLMProvider: config.LLMProviderOpenAI, FactCollectionHome: true,
+		LLMProvider: config.LLMProviderOpenAI, FactCollectionHome: true, FactCollectionEnabled: true,
 		FactCollectionMaxPerHour: 2, URLBlacklist: &config.URLBlacklist{},
 	}
 	collector := NewFactCollector(cfg, nil, nil)
@@ -82,13 +82,13 @@ func TestChatGPTPlanCollectsHomeEventsFromLocalPeers(t *testing.T) {
 		},
 	}
 	collector.ProcessHomeEvent(ctx, &gomastodon.UpdateEvent{Status: status})
-	if len(collector.processedTimes) != 0 {
-		t.Fatal("processed a remote account's event")
+	if len(collector.processedTimes) != 1 {
+		t.Fatal("rejected the remote peer before regular collection processing")
 	}
 	local := *status
 	local.Account.Acct = local.Account.Username
 	collector.ProcessHomeEvent(ctx, &gomastodon.UpdateEvent{Status: &local})
-	if len(collector.processedTimes) != 1 {
-		t.Fatal("did not process a local peer's event")
+	if len(collector.processedTimes) != 2 {
+		t.Fatal("rejected the local peer before regular collection processing")
 	}
 }

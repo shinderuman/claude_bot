@@ -1,7 +1,5 @@
 package config
 
-import "errors"
-
 type Config struct {
 	MastodonServer      string
 	MastodonAccessToken string
@@ -92,11 +90,4 @@ func (c *Config) IsAnyCollectionEnabled() bool {
 
 func (c *Config) IsFederatedStreamingEnabled() bool {
 	return c.IsGlobalCollectionEnabled() && c.FactCollectionFederated
-}
-
-func (c *Config) ValidateOpenAIBot() error {
-	if c.AllowRemoteUsers || c.FactCollectionEnabled {
-		return errors.New("ChatGPTプランのBotでは ALLOW_REMOTE_USERS と FACT_COLLECTION_ENABLED を false にしてください")
-	}
-	return nil
 }
