@@ -69,12 +69,13 @@ func (s *Session) refreshAccessToken(ctx context.Context) (string, error) {
 		if err != nil {
 			return err
 		}
-		if !credential.NeedsRefresh(s.now()) || !credential.HasPlanUsageScope() {
-			token, err = usableAccessToken(credential)
+		now := s.now()
+		if err := credential.ValidateForInference(now); err != nil {
 			return err
 		}
-		if credential.RefreshToken == "" {
-			return fmt.Errorf("%w: リフレッシュトークンがありません", ErrReauthRequired)
+		if !credential.NeedsRefresh(now) {
+			token = credential.AccessToken
+			return nil
 		}
 
 		response, err := s.refreshToken(ctx, credential)
@@ -103,8 +104,8 @@ func (s *Session) refreshAccessToken(ctx context.Context) (string, error) {
 }
 
 func usableAccessToken(credential *Credential) (string, error) {
-	if !credential.HasPlanUsageScope() {
-		return "", fmt.Errorf("%w: プラン使用スコープ (%s) が付与されていません", ErrReauthRequired, PlanUsageScope)
+	if err := credential.checkPlanUsageScope(); err != nil {
+		return "", err
 	}
 	return credential.AccessToken, nil
 }

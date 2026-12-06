@@ -12,8 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"claude_bot/internal/model"
 	"claude_bot/internal/prompts"
 	"claude_bot/internal/siwc"
+	"claude_bot/internal/store"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -110,6 +114,55 @@ func TestRunOpenAIUsesPersonalInputWithoutBotData(t *testing.T) {
 		if strings.Contains(logs.String(), unwanted) {
 			t.Errorf("unexpected CLI log: %q", unwanted)
 		}
+	}
+}
+
+func TestRunOpenAIAutoPostUsesConfiguredFacts(t *testing.T) {
+	sample, err := os.ReadFile("../../data/.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redis := miniredis.RunT(t)
+	redisURL := "redis://" + redis.Addr()
+	envPath := openAITestEnv(t, "REDIS_URL="+redisURL+"\nREDIS_FACTS_KEY=test:facts\n")
+	if err := os.Mkdir("data", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("data/.env", sample, 0600); err != nil {
+		t.Fatal(err)
+	}
+	facts, err := store.NewRedisFactStore(redisURL, "test:facts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = facts.Close() })
+	if err := facts.Add(t.Context(), model.Fact{Target: model.GeneralTarget, Key: "saturn", Value: "saturn has rings"}); err != nil {
+		t.Fatal(err)
+	}
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	requests := 0
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		if req.URL.String() != siwc.OfficialAPIBaseURL+siwc.ResponsesPath || !strings.Contains(string(body), "saturn has rings") {
+			t.Errorf("unexpected generation request")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body: io.NopCloser(strings.NewReader(
+				"data: {\"type\":\"response.output_text.delta\",\"delta\":\"preview\"}\n\n" +
+					"data: {\"type\":\"response.completed\"}\n\n")),
+		}, nil
+	})
+	if err := Run([]string{"-mode", "auto-post", envPath}); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want one generation request", requests)
 	}
 }
 

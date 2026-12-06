@@ -44,16 +44,20 @@ func Run(args []string) error {
 			return err
 		}
 	}
-	cfg, err := config.LoadLLMTestConfig(envPath)
+	var cfg *config.Config
+	var err error
+	if *mode == "auto-post" {
+		if err := config.LoadEnvironment(envPath); err != nil {
+			return err
+		}
+		cfg, err = config.LoadConfig()
+	} else {
+		cfg, err = config.LoadLLMTestConfig(envPath)
+	}
 	if err != nil {
 		return err
 	}
 	log.Printf("設定ファイルを読み込みました: %s", envPath)
-	if cfg.LLMProvider == config.LLMProviderOpenAI {
-		if *mode == "auto-post" {
-			return errors.New("ChatGPTプランではBot用のファクトを使う auto-post モードを実行できません")
-		}
-	}
 	printConfig(cfg)
 	llmClient, err := llm.NewClient(cfg)
 	if err != nil {

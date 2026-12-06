@@ -46,6 +46,7 @@ func BuildSystemPrompt(cfg *config.Config, sessionSummary, relevantFacts, botPro
 		}
 		if cfg.MaxPostChars > 0 {
 			fmt.Fprintf(&sb, Messages.System.ReplyLength, cfg.MaxPostChars)
+			sb.WriteByte(' ')
 		}
 		sb.WriteString(Messages.System.ReplyFormatting)
 		characterPart = sb.String()

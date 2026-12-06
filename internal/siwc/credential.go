@@ -128,6 +128,23 @@ func (c *Credential) HasPlanUsageScope() bool {
 	return slices.Contains(c.Scopes, PlanUsageScope)
 }
 
+func (c *Credential) ValidateForInference(now time.Time) error {
+	if err := c.checkPlanUsageScope(); err != nil {
+		return err
+	}
+	if c.NeedsRefresh(now) && c.RefreshToken == "" {
+		return fmt.Errorf("%w: リフレッシュトークンがありません", ErrReauthRequired)
+	}
+	return nil
+}
+
+func (c *Credential) checkPlanUsageScope() error {
+	if !c.HasPlanUsageScope() {
+		return fmt.Errorf("%w: プラン使用スコープ (%s) が付与されていません", ErrReauthRequired, PlanUsageScope)
+	}
+	return nil
+}
+
 func (c *Credential) ClearTokens() {
 	c.IDToken = ""
 	c.AccessToken = ""
@@ -176,6 +193,9 @@ func isDeploymentDataDir(dir string) bool {
 		if !containsDirectory(filepath.Join(root, util.DataDirName), dir) {
 			continue
 		}
+		if isExecutableFile(filepath.Join(root, "claude_bot")) && isExecutableFile(filepath.Join(root, "claude_bot_bin")) {
+			return true
+		}
 		if info, err := os.Stat(filepath.Join(root, "deploy.sh")); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
@@ -191,6 +211,11 @@ func isDeploymentDataDir(dir string) bool {
 		}
 	}
 	return false
+}
+
+func isExecutableFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 
 func containsDirectory(root, dir string) bool {

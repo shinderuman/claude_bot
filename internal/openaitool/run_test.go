@@ -112,6 +112,39 @@ func TestRunModelsAcceptsUnrelatedDataDirectoryFromDifferentWorkingDirs(t *testi
 	}
 }
 
+func TestRunModelsRejectsCredentialInDeployedBotData(t *testing.T) {
+	base := t.TempDir()
+	deployed := filepath.Join(base, "custom-deployment")
+	dataDir := filepath.Join(deployed, "data")
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"claude_bot", "claude_bot_bin"} {
+		if err := os.WriteFile(filepath.Join(deployed, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(base, "data-alias")
+	if err := os.Symlink(dataDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{dataDir, alias} {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			path := filepath.Join(dir, "openai.json")
+			err := Run([]string{"models", "-credential", path})
+			if err == nil || !strings.Contains(err.Error(), "data/ の外") {
+				t.Fatalf("models error = %v, want rejection before reading credentials", err)
+			}
+			if err := siwc.SaveCredential(path, &siwc.Credential{}); err == nil || !strings.Contains(err.Error(), "data/ の外") {
+				t.Fatalf("SaveCredential() error = %v, want rejection before saving credentials", err)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("credential was created: %v", err)
+			}
+		})
+	}
+}
+
 func requireLoopbackPort(t *testing.T, port int) {
 	t.Helper()
 	listener, err := net.Listen("tcp", net.JoinHostPort(siwc.LoopbackHost, strconv.Itoa(port)))

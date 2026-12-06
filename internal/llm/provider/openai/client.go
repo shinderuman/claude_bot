@@ -35,7 +35,11 @@ func NewClient(cfg *config.Config) (provider.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := siwc.LoadCredential(credentialPath); err != nil {
+	credential, err := siwc.LoadCredential(credentialPath)
+	if err == nil {
+		err = credential.ValidateForInference(time.Now())
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w。openai_auth loginで初回認証または再認証を実行してください", err)
 	}
 

@@ -1,8 +1,11 @@
 package llmtest
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"claude_bot/internal/config"
@@ -25,10 +28,20 @@ func TestRunProfileWithoutLLMCredentials(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	envPath := filepath.Join(dir, "profile.env")
-	if err := os.WriteFile(envPath, []byte("LLM_PROVIDER=openai\n"), 0600); err != nil {
+	if err := os.WriteFile(envPath, []byte("LLM_PROVIDER=openai\nOPENAI_MODEL=test-profile-model\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Unsetenv("OPENAI_MODEL"); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	previous := log.Writer()
+	t.Cleanup(func() { log.SetOutput(previous) })
+	log.SetOutput(&logs)
 	if err := Run([]string{"-mode", "profile", envPath}); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "test-profile-model") {
+		t.Fatal("the profile update did not include the configured OpenAI model")
 	}
 }

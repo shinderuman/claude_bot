@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"claude_bot/internal/config"
-	"claude_bot/internal/conversation"
 	"claude_bot/internal/llm"
 	"claude_bot/internal/model"
 	"claude_bot/internal/prompts"
@@ -82,10 +81,6 @@ func runAutoPost(cfg *config.Config, client *llm.Client) error {
 	log.Printf("=== 自動投稿テスト ===")
 	log.Println()
 
-	if _, err := conversation.Open(cfg); err != nil {
-		return err
-	}
-
 	factStore, err := store.InitializeFactStore(cfg)
 	if err != nil {
 		return err
@@ -101,17 +96,18 @@ func runAutoPost(cfg *config.Config, client *llm.Client) error {
 	}
 
 	log.Printf("取得したファクト数: %d件", len(facts))
-	log.Printf("情報源: %s", facts[0].TargetUserName)
-	for _, f := range facts {
-		log.Printf("- %s: %v", f.Key, f.Value)
-	}
-	log.Println()
-
 	prompt := prompts.BuildAutoPostPrompt(facts)
-	log.Println("--- 生成されたプロンプト ---")
-	log.Println(prompt)
-	log.Println("--------------------------")
-	log.Println()
+	if cfg.LLMProvider != config.LLMProviderOpenAI {
+		log.Printf("情報源: %s", facts[0].TargetUserName)
+		for _, f := range facts {
+			log.Printf("- %s: %v", f.Key, f.Value)
+		}
+		log.Println()
+		log.Println("--- 生成されたプロンプト ---")
+		log.Println(prompt)
+		log.Println("--------------------------")
+		log.Println()
+	}
 
 	messages := []model.Message{{Role: model.RoleUser, Content: prompt}}
 	response, err := generateInCharacter(cfg, client, messages, int64(cfg.MaxPostChars), "自動投稿文生成")

@@ -273,8 +273,8 @@ func TestResolveBroadcastRootID(t *testing.T) {
 	}
 }
 
-func TestNewBotRejectsOpenAIPlanBeforeInitialization(t *testing.T) {
-	if _, err := NewBot(&config.Config{LLMProvider: config.LLMProviderOpenAI}); err == nil || !strings.Contains(err.Error(), "ChatGPTプラン") {
-		t.Fatalf("NewBot() error = %v, want rejection of ChatGPT plan", err)
+func TestNewBotRejectsChatGPTPlanWithRemoteUsersEnabled(t *testing.T) {
+	if _, err := NewBot(&config.Config{LLMProvider: config.LLMProviderOpenAI, AllowRemoteUsers: true}); err == nil || !strings.Contains(err.Error(), "ALLOW_REMOTE_USERS") {
+		t.Fatalf("NewBot() with remote users enabled = %v", err)
 	}
 }

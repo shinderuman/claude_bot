@@ -113,20 +113,71 @@ func TestLoadLLMTestConfigValidatesOpenAIProvider(t *testing.T) {
 	}
 }
 
-func TestOpenAIConfigurationIsOnlyAcceptedThroughLLMTestConfig(t *testing.T) {
-	setCompleteEnvironment(t, map[string]string{
-		"LLM_PROVIDER":           "openai",
-		"OPENAI_MODEL":           "gpt-test",
-		"OPENAI_CREDENTIAL_FILE": "openai_credentials.json",
-	})
-	cfg, err := LoadLLMTestConfig("../../data/.env.example")
+func TestLoadLLMTestConfigUsesOpenAIFromCommonEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("data", 0700); err != nil {
+		t.Fatal(err)
+	}
+	common := filepath.Join("data", ".env")
+	if err := os.WriteFile(common, []byte("LLM_PROVIDER=openai\nOPENAI_MODEL=shared-model\nOPENAI_CREDENTIAL_FILE=/tmp/openai.json\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	instance := filepath.Join("data", ".env.local")
+	if err := os.WriteFile(instance, []byte("OPENAI_MODEL=local-model\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"LLM_PROVIDER", "OPENAI_MODEL", "OPENAI_CREDENTIAL_FILE"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("LLM_TEMPERATURE", "not needed for OpenAI")
+	cfg, err := LoadLLMTestConfig(instance)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OpenAIModel != "gpt-test" || cfg.OpenAICredentialFile != "openai_credentials.json" {
-		t.Fatalf("openai configuration = %q / %q", cfg.OpenAIModel, cfg.OpenAICredentialFile)
+	if cfg.LLMProvider != LLMProviderOpenAI || cfg.OpenAIModel != "local-model" || cfg.OpenAICredentialFile != "/tmp/openai.json" {
+		t.Fatalf("LLM test provider/model/credential = %q / %q / %q", cfg.LLMProvider, cfg.OpenAIModel, cfg.OpenAICredentialFile)
 	}
-	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "未対応のLLMプロバイダー: openai") {
-		t.Fatalf("LoadConfig() error = %v, want OpenAI to be unavailable to the bot", err)
+}
+
+func TestOpenAIBotAllowsScheduledPostsAndPeerCollection(t *testing.T) {
+	setCompleteEnvironment(t, map[string]string{
+		"LLM_PROVIDER":             "openai",
+		"OPENAI_MODEL":             "gpt-test",
+		"OPENAI_CREDENTIAL_FILE":   "/tmp/openai_credentials.json",
+		"GEMINI_MODEL":             "",
+		"AUTO_POST_INTERVAL_HOURS": "1",
+		"FACT_COLLECTION_ENABLED":  "false",
+		"FACT_COLLECTION_HOME":     "true",
+	})
+	if _, err := LoadLLMTestConfig("../../data/.env.example"); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"ALLOW_REMOTE_USERS":      "true",
+		"FACT_COLLECTION_ENABLED": "true",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := LoadConfig(); err == nil {
+				t.Fatal("accepted timeline collection or remote access for the ChatGPT plan")
+			}
+		})
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OpenAIModel != "gpt-test" || cfg.OpenAICredentialFile != "/tmp/openai_credentials.json" {
+		t.Fatalf("OpenAI model and credential path = %q / %q", cfg.OpenAIModel, cfg.OpenAICredentialFile)
+	}
+	if cfg.AutoPostIntervalHours != 1 {
+		t.Fatalf("AutoPostIntervalHours = %d, want 1", cfg.AutoPostIntervalHours)
+	}
+	if !cfg.FactCollectionHome {
+		t.Fatal("home collection was disabled")
 	}
 }

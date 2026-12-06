@@ -22,11 +22,13 @@ func LoadLLMTestConfig(envPath string) (*Config, error) {
 	if err := LoadInstanceEnvironment(envPath); err != nil {
 		return nil, err
 	}
+	if os.Getenv("LLM_PROVIDER") != LLMProviderOpenAI {
+		if err := loadCommonEnvironment(envPath); err != nil {
+			return nil, err
+		}
+	}
 	if os.Getenv("LLM_PROVIDER") == LLMProviderOpenAI {
 		return loadOpenAIConfig()
-	}
-	if err := loadCommonEnvironment(envPath); err != nil {
-		return nil, err
 	}
 	return LoadConfig()
 }
@@ -42,6 +44,7 @@ func LoadProfileTestConfig(envPath string) (*Config, error) {
 		LLMProvider:        os.Getenv("LLM_PROVIDER"),
 		GeminiModel:        os.Getenv("GEMINI_MODEL"),
 		AnthropicModel:     os.Getenv("ANTHROPIC_DEFAULT_MODEL"),
+		OpenAIModel:        os.Getenv("OPENAI_MODEL"),
 		MaxPostChars:       env.optionalInteger("MAX_POST_CHARS", 480),
 		Timezone:           os.Getenv("TIMEZONE"),
 		AutoPostVisibility: os.Getenv("AUTO_POST_VISIBILITY"),
@@ -96,16 +99,23 @@ func LoadConfig() (*Config, error) {
 	if env.err != nil {
 		return nil, env.err
 	}
-	if provider != LLMProviderClaude && provider != LLMProviderGemini {
+	if provider != LLMProviderClaude && provider != LLMProviderGemini && provider != LLMProviderOpenAI {
 		return nil, fmt.Errorf("未対応のLLMプロバイダー: %s", provider)
+	}
+	temperature := env.decimal("LLM_TEMPERATURE")
+	maxConcurrency := env.integer("LLM_MAX_CONCURRENCY")
+	maxRetries := env.integer("LLM_MAX_RETRIES")
+	var geminiModel string
+	if provider != LLMProviderOpenAI {
+		geminiModel = env.required("GEMINI_MODEL")
 	}
 	cfg := &Config{
 		LLMProvider:       provider,
-		LLMTemperature:    env.decimal("LLM_TEMPERATURE"),
-		LLMMaxConcurrency: env.integer("LLM_MAX_CONCURRENCY"),
-		LLMMaxRetries:     env.integer("LLM_MAX_RETRIES"),
+		LLMTemperature:    temperature,
+		LLMMaxConcurrency: maxConcurrency,
+		LLMMaxRetries:     maxRetries,
 		GeminiAPIKey:      os.Getenv("GEMINI_API_KEY"),
-		GeminiModel:       env.required("GEMINI_MODEL"),
+		GeminiModel:       geminiModel,
 
 		AnthropicAuthToken: os.Getenv("ANTHROPIC_AUTH_TOKEN"),
 		AnthropicBaseURL:   os.Getenv("ANTHROPIC_BASE_URL"),
@@ -181,6 +191,15 @@ func LoadConfig() (*Config, error) {
 	case LLMProviderClaude:
 		if cfg.AnthropicAuthToken == "" {
 			return nil, errors.New("Claudeプロバイダーには ANTHROPIC_AUTH_TOKEN が必要です")
+		}
+	case LLMProviderOpenAI:
+		cfg.OpenAIModel = env.required("OPENAI_MODEL")
+		cfg.OpenAICredentialFile = env.required("OPENAI_CREDENTIAL_FILE")
+		if env.err != nil {
+			return nil, env.err
+		}
+		if err := cfg.ValidateOpenAIBot(); err != nil {
+			return nil, err
 		}
 	}
 	return cfg, nil

@@ -111,6 +111,8 @@ func (c *Client) BuildProfileFields(cfg *config.Config, currentFields []gomastod
 		modelName = cfg.GeminiModel
 	case config.LLMProviderClaude:
 		modelName = cfg.AnthropicModel
+	case config.LLMProviderOpenAI:
+		modelName = cfg.OpenAIModel
 	}
 
 	if modelName != "" {

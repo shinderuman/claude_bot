@@ -110,6 +110,41 @@ func TestNewClientRequiresModelAndCredentialFile(t *testing.T) {
 	}
 }
 
+func TestNewClientRejectsCredentialsThatRequireReauthorization(t *testing.T) {
+	tests := []struct {
+		name       string
+		credential siwc.Credential
+	}{
+		{name: "plan access declined"},
+		{name: "expired without a refresh token", credential: siwc.Credential{AccessToken: "expired", Scopes: []string{siwc.PlanUsageScope}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "credentials.json")
+			if err := siwc.SaveCredential(path, &test.credential); err != nil {
+				t.Fatal(err)
+			}
+			_, err := NewClient(&config.Config{OpenAIModel: "test-model", OpenAICredentialFile: path})
+			if !errors.Is(err, siwc.ErrReauthRequired) || !strings.Contains(err.Error(), "openai_auth login") {
+				t.Fatalf("NewClient() error = %v, want reauthorization", err)
+			}
+		})
+	}
+}
+
+func TestNewClientAcceptsExpiredCredentialWithRefreshToken(t *testing.T) {
+	path := writeCredential(t, time.Now().Add(-2*time.Hour))
+	previous := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("initializing the client should not send a request")
+		return nil, errors.New("unexpected request")
+	})
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	if _, err := NewClient(&config.Config{OpenAIModel: "test-model", OpenAICredentialFile: path}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGenerateContentSendsOfficialRequestShape(t *testing.T) {
 	credentialPath := writeCredential(t, time.Now().UTC())
 	var requestBody []byte
