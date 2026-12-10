@@ -9,22 +9,22 @@ import (
 	"strings"
 )
 
+const streamErrorEventType = "error"
+
 type streamEvent struct {
 	Type     string `json:"type"`
 	Delta    string `json:"delta"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	Param    string `json:"param"`
 	Response struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-			Param   string `json:"param"`
-		} `json:"error"`
+		Error             responsesErrorDetails `json:"error"`
 		IncompleteDetails struct {
 			Reason string `json:"reason"`
 		} `json:"incomplete_details"`
 	} `json:"response"`
+}
+
+type streamErrorEvent struct {
+	responsesErrorDetails
+	Error *responsesErrorDetails `json:"error"`
 }
 
 func consumeResponseStream(body io.Reader) (string, error) {
@@ -116,16 +116,23 @@ func dispatchStreamEvent(payload string, text *strings.Builder) (bool, error) {
 			return false, fmt.Errorf("%w: %s", errStreamIncomplete, reason)
 		}
 		return false, errStreamIncomplete
-	case "error":
-		return false, &ResponsesError{
-			Event:   event.Type,
-			Code:    event.Code,
-			Message: event.Message,
-			Param:   event.Param,
-		}
+	case streamErrorEventType:
+		return false, parseStreamError(payload)
 	default:
 		return false, nil
 	}
+}
+
+func parseStreamError(payload string) error {
+	var event streamErrorEvent
+	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+		return fmt.Errorf("応答ストリームのエラーイベントを解析できません: %w", err)
+	}
+	details := event.responsesErrorDetails
+	if event.Error != nil {
+		details = *event.Error
+	}
+	return &ResponsesError{Event: streamErrorEventType, Code: details.Code, Message: details.Message, Param: details.Param}
 }
 
 func incompleteReason(event streamEvent) string {

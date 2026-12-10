@@ -216,6 +216,70 @@ func TestGenerateTextWithOpenAIProviderStopsWithoutRetryingPlanFailures(t *testi
 	}
 }
 
+func TestOpenAIUsageLimitStopsWithoutRetryAndThrottlesFactExtractionAlerts(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	alerts := make(chan string, 5)
+	notifier := errorNotifier
+	SetErrorNotifier(func(_, details, _ string) { alerts <- details })
+	t.Cleanup(func() { SetErrorNotifier(notifier) })
+
+	const limit = "subscription_sharing_usage_limit_exceeded"
+	tests := []struct {
+		status int
+		body   string
+	}{
+		{http.StatusOK, sseStream(`{"type":"error","error":{"code":"` + limit + `","message":"plan usage stopped"}}`)},
+		{http.StatusOK, failedStream(limit)},
+		{http.StatusTooManyRequests, `{"error":{"code":"` + limit + `","message":"plan usage stopped"}}`},
+		{http.StatusOK, failedStream(limit)},
+	}
+	var requests int
+	client := openAIClient(t, openAICredentialPath(t, time.Now()), 3, func(req *http.Request) (*http.Response, error) {
+		requests++
+		test := tests[min(requests-1, len(tests)-1)]
+		contentType := "text/event-stream"
+		if test.status != http.StatusOK {
+			contentType = "application/json"
+		}
+		resp := stubResponse(req, test.status, contentType, test.body)
+		resp.Header.Set("x-request-id", "req-quota")
+		return resp, nil
+	})
+	client.config.RateLimitNotifyIntervalMinutes = 60
+
+	for i := range tests {
+		if i == len(tests)-1 {
+			client.lastRateLimitNotif = time.Now().Add(-time.Hour)
+		}
+		var facts []model.Fact
+		err := client.GenerateExtractedFacts(t.Context(), []model.Message{{Role: model.RoleUser, Content: "page content"}},
+			100, "URL https://example.com/article のファクト抽出", &facts)
+		if err == nil || !strings.Contains(err.Error(), limit) || !strings.Contains(err.Error(), "req-quota") {
+			t.Fatalf("request %d error = %v, want %s and the request ID", i+1, err, limit)
+		}
+		if requests != i+1 {
+			t.Fatalf("request %d was retried, total calls = %d", i+1, requests)
+		}
+		if i == 0 || i == len(tests)-1 {
+			select {
+			case alert := <-alerts:
+				if !strings.Contains(alert, limit) {
+					t.Fatalf("alert = %q, want %s", alert, limit)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("expected a quota alert")
+			}
+		}
+	}
+	if got := strings.Count(logs.String(), "LLM 429通知省略: 通知間隔内"); got != len(tests)-2 {
+		t.Fatalf("suppressed alerts = %d, want %d\n%s", got, len(tests)-2, &logs)
+	}
+}
+
 func TestOpenAI400LogsDiagnosticsWithoutRequestContent(t *testing.T) {
 	var logs bytes.Buffer
 	previous := log.Writer()

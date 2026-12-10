@@ -137,12 +137,8 @@ func responsesErrorFromHTTP(resp *http.Response) error {
 		return apiErr
 	}
 	var payload struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-			Param   string `json:"param"`
-		} `json:"error"`
-		Detail string `json:"detail"`
+		Error  responsesErrorDetails `json:"error"`
+		Detail string                `json:"detail"`
 	}
 	if json.Unmarshal(body, &payload) == nil {
 		apiErr.Code = payload.Error.Code

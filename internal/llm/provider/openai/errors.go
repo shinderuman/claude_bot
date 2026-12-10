@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const codeUsageLimitExceeded = "subscription_sharing_usage_limit_exceeded"
+
 var (
 	errStreamIncomplete   = errors.New("OpenAI応答が完了しませんでした (response.incomplete)")
 	errStreamUnterminated = errors.New("OpenAI応答ストリームがresponse.completedで終了しませんでした")
@@ -20,6 +22,12 @@ type ResponsesError struct {
 	Param      string
 	RequestID  string
 	cause      error
+}
+
+type responsesErrorDetails struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Param   string `json:"param"`
 }
 
 func (e *ResponsesError) Error() string {
@@ -62,17 +70,17 @@ func (e *ResponsesError) statusForRecovery() int {
 
 func statusCodeForErrorCode(code string) int {
 	switch code {
-	case "subscription_sharing_usage_limit_exceeded":
-		return 429
+	case codeUsageLimitExceeded:
+		return http.StatusTooManyRequests
 	case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
-		return 503
+		return http.StatusServiceUnavailable
 	case "subscription_sharing_user_not_eligible", "subscription_sharing_route_not_supported",
 		"chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
-		return 403
+		return http.StatusForbidden
 	case "subscription_sharing_unsupported_capability":
-		return 400
+		return http.StatusBadRequest
 	case "subscription_sharing_invalid_user":
-		return 401
+		return http.StatusUnauthorized
 	default:
 		return 0
 	}
