@@ -10,10 +10,10 @@ import (
 	"claude_bot/internal/model"
 )
 
-type testSummarizer func(messages []model.Message, existing string) string
+type testSummarizer func(messages []model.Message) string
 
-func (summarize testSummarizer) GenerateSummary(_ context.Context, messages []model.Message, existing string) string {
-	return summarize(messages, existing)
+func (summarize testSummarizer) GenerateSummary(_ context.Context, messages []model.Message) string {
+	return summarize(messages)
 }
 
 func TestCompressionPreservesMostRecentExpiredConversation(t *testing.T) {
@@ -27,12 +27,12 @@ func TestCompressionPreservesMostRecentExpiredConversation(t *testing.T) {
 	for _, answer := range []string{"", "updated summary"} {
 		session := &model.Session{Summary: "previous summary", Conversations: conversations}
 		calls := 0
-		summarizer := testSummarizer(func(messages []model.Message, existing string) string {
+		summarizer := testSummarizer(func(messages []model.Message) string {
 			calls++
-			if existing != "previous summary" || len(messages) != 1 ||
+			if len(messages) != 1 || strings.Count(messages[0].Content, "previous summary") != 1 ||
 				!strings.Contains(messages[0].Content, "older conversation") ||
 				strings.Contains(messages[0].Content, "recent conversation") {
-				t.Fatalf("summarization input = %+v, %q", messages, existing)
+				t.Fatalf("summarization input = %+v", messages)
 			}
 			return answer
 		})

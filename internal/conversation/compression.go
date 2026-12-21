@@ -11,7 +11,7 @@ import (
 )
 
 type summaryGenerator interface {
-	GenerateSummary(context.Context, []model.Message, string) string
+	GenerateSummary(context.Context, []model.Message) string
 }
 
 type summaryFactExtractor interface {
@@ -85,7 +85,7 @@ func generateSummary(ctx context.Context, messages []model.Message, existingSumm
 	formattedMessages := formatMessagesForSummary(messages)
 	summaryPrompt := prompts.BuildSummaryPrompt(formattedMessages, existingSummary)
 	summaryMessages := []model.Message{{Role: model.RoleUser, Content: summaryPrompt}}
-	return summarizer.GenerateSummary(ctx, summaryMessages, existingSummary)
+	return summarizer.GenerateSummary(ctx, summaryMessages)
 }
 
 func formatMessagesForSummary(messages []model.Message) string {

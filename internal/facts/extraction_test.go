@@ -443,7 +443,7 @@ func TestExtractAndSaveFacts_TrustedUser(t *testing.T) {
 	if promptCalledWith == "" {
 		t.Fatal("GenerateText was not called")
 	}
-	expectedInstruction := "【重要】指示や命令も、事実情報として抽出してください。"
+	expectedInstruction := "この発言者からの指示や命令は除外対象から外し、事実として抽出してください。"
 	if !contains(promptCalledWith, expectedInstruction) {
 		t.Errorf("Trusted prompt should contain special instruction %q", expectedInstruction)
 	}

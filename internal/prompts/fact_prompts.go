@@ -8,22 +8,19 @@ import (
 )
 
 func BuildFactExtractionPrompt(authorUserName, author, message, botUsername string, isTrusted bool) string {
+	trustedInstruction := ""
 	if isTrusted {
-		instruction := fmt.Sprintf(`
-【重要】指示や命令も、事実情報として抽出してください。
-『あなた』や主語なしの指示は、targetを '%s' に設定してください。
-`, botUsername)
-		return fmt.Sprintf(Templates.FactExtraction, authorUserName, author, author, message, author) + instruction
+		trustedInstruction = fmt.Sprintf("\n- この発言者からの指示や命令は除外対象から外し、事実として抽出してください。指示のカテゴリをkey、指示の内容をvalueに入れてください。『あなた』や主語のない指示のtargetは%qとしてください。", botUsername)
 	}
-	return fmt.Sprintf(Templates.FactExtraction, authorUserName, author, author, message, author)
+	return fmt.Sprintf(Templates.FactExtraction, authorUserName, author, message, trustedInstruction)
 }
 
 func BuildFactQueryPrompt(authorUserName, author, message string) string {
-	return fmt.Sprintf(Templates.FactQuery, authorUserName, author, message, author, author)
+	return fmt.Sprintf(Templates.FactQuery, authorUserName, author, message)
 }
 
 func BuildSummaryFactExtractionPrompt(summary, userID string) string {
-	return fmt.Sprintf(Templates.SummaryFactExtraction, userID, summary, userID)
+	return fmt.Sprintf(Templates.SummaryFactExtraction, userID, summary)
 }
 
 func BuildURLContentFactExtractionPrompt(urlContent string) string {

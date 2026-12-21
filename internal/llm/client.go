@@ -85,9 +85,8 @@ func (c *Client) GenerateResponse(ctx context.Context, session *model.Session, c
 	return c.GenerateText(ctx, conversation.Messages, systemPrompt, c.config.MaxResponseTokens, currentImages, c.config.LLMTemperature, "返信生成")
 }
 
-func (c *Client) GenerateSummary(ctx context.Context, messages []model.Message, summary string) string {
-	systemPrompt := prompts.BuildSystemPrompt(c.config, summary, "", "", false, 0.0)
-	return c.GenerateText(ctx, messages, systemPrompt, c.config.MaxSummaryTokens, nil, TemperatureSystem, "会話要約生成")
+func (c *Client) GenerateSummary(ctx context.Context, messages []model.Message) string {
+	return c.GenerateText(ctx, messages, prompts.Messages.System.Base, c.config.MaxSummaryTokens, nil, TemperatureSystem, "会話要約生成")
 }
 
 func (c *Client) GenerateAutoPost(ctx context.Context, prompt string) string {

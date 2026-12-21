@@ -2,7 +2,6 @@ package prompts
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -40,26 +39,30 @@ func BuildAssistantAnalysisPrompt(statuses []*mastodon.Status, userRequest strin
 
 func BuildAutoPostPrompt(facts []model.Fact) string {
 	var factList strings.Builder
-	var source string
 
 	for _, fact := range facts {
 		factList.WriteString(fmt.Sprintf("- %s: %v\n", fact.Key, fact.Value))
-		if source == "" {
-			source = fact.TargetUserName
-		}
 	}
 
-	return fmt.Sprintf(Templates.AutoPost, source, factList.String())
+	return fmt.Sprintf(Templates.AutoPost, factList.String())
 }
 
 func BuildAutoPostSystemPrompt(cfg *config.Config) string {
-	charWeight := int(math.Round(cfg.CharacterPriority * 100))
-	factWeight := int(math.Round((1 - cfg.CharacterPriority) * 100))
+	charWeight, factWeight := characterWeights(cfg.CharacterPriority)
 	maxChars := autoPostMaxChars
 	if cfg.MaxPostChars > 0 {
 		maxChars = min(maxChars, cfg.MaxPostChars)
 	}
 	return Messages.System.Base + fmt.Sprintf(Templates.AutoPostSystem, cfg.CharacterPrompt, charWeight, factWeight, maxChars, Messages.System.ReplyFormatting)
+}
+
+func BuildTimelineSystemPrompt(cfg *config.Config) string {
+	charWeight, factWeight := characterWeights(cfg.CharacterPriority)
+	prompt := Messages.System.Base + fmt.Sprintf(Templates.TimelineSystem, cfg.CharacterPrompt, charWeight, factWeight)
+	if cfg.MaxPostChars > 0 {
+		prompt += "\n" + fmt.Sprintf(Messages.System.ReplyLength, cfg.MaxPostChars)
+	}
+	return prompt + "\n" + Messages.System.ReplyFormatting
 }
 
 func BuildDailySummaryPrompt(statuses []*mastodon.Status, targetDateStr, userRequest string, loc *time.Location) string {

@@ -6,6 +6,7 @@ var Templates = struct {
 	SummaryFactExtraction    string
 	AutoPost                 string
 	AutoPostSystem           string
+	TimelineSystem           string
 	FactArchiving            struct {
 		InstructionGeneral string
 		InstructionUser    string
@@ -18,7 +19,6 @@ var Templates = struct {
 		Main              string
 	}
 	ImageGeneration       string
-	ImageRequestDetection string
 	ImageGenerationReply  string
 	FollowResponse        string
 	FollowResponseAlready string
@@ -41,6 +41,7 @@ var Templates = struct {
 	SummaryFactExtraction:    promptSummaryFactExtraction,
 	AutoPost:                 promptAutoPost,
 	AutoPostSystem:           promptAutoPostSystem,
+	TimelineSystem:           promptTimelineSystem,
 	FactArchiving: struct {
 		InstructionGeneral string
 		InstructionUser    string
@@ -61,7 +62,6 @@ var Templates = struct {
 		Main:              promptSummaryMain,
 	},
 	ImageGeneration:       promptImageGeneration,
-	ImageRequestDetection: promptImageRequestDetection,
 	ImageGenerationReply:  promptImageGenerationReply,
 	FollowResponse:        promptFollowResponse,
 	FollowResponseAlready: promptFollowResponseAlready,

@@ -45,7 +45,7 @@ func TestAutoPostLogShowsPublishedText(t *testing.T) {
 				if len(request.System) != 1 || !strings.Contains(request.System[0].Text, "投稿本文だけを出力してください") || strings.Contains(request.System[0].Text, "【応答バランス指示】") {
 					t.Errorf("unexpected system prompt: %+v", request.System)
 				}
-				if len(request.Messages) != 1 || request.Messages[0].Role != model.RoleUser || len(request.Messages[0].Content) != 1 || request.Messages[0].Content[0].Text != "【情報源】\n\n\n【内容】\n- topic: fact\n" {
+				if len(request.Messages) != 1 || request.Messages[0].Role != model.RoleUser || len(request.Messages[0].Content) != 1 || request.Messages[0].Content[0].Text != "【内容】\n- topic: fact\n" {
 					t.Errorf("unexpected auto-post input: %+v", request.Messages)
 				}
 				if request.MaxTokens != 500 || request.Temperature != 0.7 {

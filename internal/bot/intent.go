@@ -80,10 +80,11 @@ func (b *Bot) generateFollowReply(ctx context.Context, targetAcct, template, fal
 		return fmt.Sprintf(fallbackFormat, targetAcct)
 	}
 
-	replyPrompt := fmt.Sprintf(template, b.config.CharacterPrompt, targetAcct)
+	replyPrompt := fmt.Sprintf(template, targetAcct)
 	replyMessages := []model.Message{{Role: model.RoleUser, Content: replyPrompt}}
+	systemPrompt := prompts.BuildActionReplySystemPrompt(b.config.CharacterPrompt)
 
-	generatedReply := b.llmClient.GenerateText(ctx, replyMessages, "", b.config.MaxResponseTokens, nil, b.config.LLMTemperature, "フォロー依頼の返信生成")
+	generatedReply := b.llmClient.GenerateText(ctx, replyMessages, systemPrompt, b.config.MaxResponseTokens, nil, b.config.LLMTemperature, "フォロー依頼の返信生成")
 	if generatedReply != "" {
 		return generatedReply
 	}

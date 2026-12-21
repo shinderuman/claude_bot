@@ -2,7 +2,6 @@ package prompts
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"claude_bot/internal/config"
@@ -17,17 +16,11 @@ func BuildSystemPrompt(cfg *config.Config, sessionSummary, relevantFacts, botPro
 	}
 
 	if includeCharacterPrompt {
-		factWeight := int(math.Round((1.0 - priority) * 100))
-		charWeight := int(math.Round(priority * 100))
+		charWeight, factWeight := characterWeights(priority)
 
 		weightInstruction := fmt.Sprintf(`【応答バランス指示】
 あなたのキャラクター設定: %d%% / データベースの事実情報: %d%%
-
-この数値に応じて応答を調整してください：
-- 数値は、応答のキャラクター性と、関連する記憶候補をどの程度詳しく取り上げるかのバランスに使ってください。
-- どの値でも、記憶候補を参照する条件は「【データベースの記憶候補】」の指示に従ってください。自己認識（一人称、名前、性格、経歴、能力）は常にキャラクター設定に従ってください。
-
-現在の設定では、キャラクター設定を%d%%の強さで維持してください。事実情報に含まれる他者の経歴やスペックを自分と混同しないよう厳重に注意してください。`, charWeight, factWeight, charWeight)
+この比率に応じて、キャラクター性と関連する記憶を取り上げる詳しさを調整してください。自己認識（一人称、名前、性格、経歴、能力）は常にキャラクター設定に従い、他者と混同しないでください。`, charWeight, factWeight)
 
 		prompt.WriteString(weightInstruction + "\n\n")
 	}

@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestBuildSystemPromptPreservesConfiguredReplyConstraints(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			cfg := &config.Config{LLMProvider: provider, MaxPostChars: 120}
 			prompt := BuildSystemPrompt(cfg, "", "", "", true, 1)
-			if !strings.Contains(prompt, "返答は120文字以内に収めます。 強調表示（**text**）は禁止です。") {
+			if !strings.Contains(prompt, "返答は120文字以内に収めます。 強調表示は禁止です。") {
 				t.Fatalf("reply constraints changed: %q", prompt)
 			}
 		})
@@ -68,12 +69,12 @@ func TestBuildAutoPostSystemPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{CharacterPrompt: "CharacterPrompt", CharacterPriority: tc.priority, MaxPostChars: tc.maxChars}
 			prompt := BuildAutoPostSystemPrompt(cfg)
-			for _, want := range []string{Messages.System.Base, cfg.CharacterPrompt, tc.balance, tc.length, Messages.System.ReplyFormatting, "投稿本文だけを出力してください", "ハッシュタグは含めないでください", "メンション（@ユーザー名）は絶対に含めないでください"} {
+			for _, want := range []string{Messages.System.Base, cfg.CharacterPrompt, tc.balance, tc.length, Messages.System.ReplyFormatting, "投稿本文だけを出力してください", "ハッシュタグは含めないでください", "メンションは含めないでください"} {
 				if !strings.Contains(prompt, want) {
 					t.Errorf("missing instruction: %q", want)
 				}
 			}
-			for _, unwanted := range []string{"【応答バランス指示】", "【データベースの記憶候補】", "【過去の会話要約】"} {
+			for _, unwanted := range []string{"【応答バランス指示】", "【データベースの記憶候補】", "【過去の会話要約】", "#bot"} {
 				if strings.Contains(prompt, unwanted) {
 					t.Errorf("unexpected conversation instruction: %q", unwanted)
 				}
@@ -82,14 +83,82 @@ func TestBuildAutoPostSystemPrompt(t *testing.T) {
 	}
 }
 
-func TestBuildAutoPostPromptContainsSourceAndFacts(t *testing.T) {
+func TestBuildAutoPostPromptContainsFacts(t *testing.T) {
 	facts := []model.Fact{
-		{TargetUserName: "記事", Key: "土星", Value: "環がある"},
-		{TargetUserName: "記事", Key: "火星", Value: "衛星がある"},
+		{TargetUserName: "記事A", Key: "土星", Value: "環がある"},
+		{TargetUserName: "記事B", Key: "火星", Value: "衛星がある"},
 	}
-	want := "【情報源】\n記事\n\n【内容】\n- 土星: 環がある\n- 火星: 衛星がある\n"
+	want := "【内容】\n- 土星: 環がある\n- 火星: 衛星がある\n"
 	if got := BuildAutoPostPrompt(facts); got != want {
 		t.Errorf("prompt = %q, want %q", got, want)
+	}
+}
+
+func TestBuildTimelineSystemPromptUsesPostLog(t *testing.T) {
+	cfg := &config.Config{CharacterPrompt: "CharacterPrompt", CharacterPriority: 0.3, MaxPostChars: 480}
+	prompt := BuildTimelineSystemPrompt(cfg)
+	for _, want := range []string{cfg.CharacterPrompt, "キャラクター性30%、投稿ログの情報70%", "ログにない出来事、補足知識、自己紹介は加えないでください", "返答は480文字以内", Messages.System.ReplyFormatting} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing instruction: %q", want)
+		}
+	}
+	for _, unwanted := range []string{"【応答バランス指示】", "【データベースの記憶候補】", "【過去の会話要約】"} {
+		if strings.Contains(prompt, unwanted) {
+			t.Errorf("unexpected conversation instruction: %q", unwanted)
+		}
+	}
+}
+
+func TestActionReplyPromptsSeparateCharacterAndResult(t *testing.T) {
+	const character = "独自のキャラクター設定"
+	const target = "observer@example.com"
+	const image = "青い円を描いて"
+	system := BuildActionReplySystemPrompt(character)
+	if !strings.Contains(system, character) || !strings.Contains(system, "返信本文だけを出力してください") {
+		t.Fatalf("unexpected system prompt: %q", system)
+	}
+	for _, tc := range []struct{ prompt, want string }{
+		{fmt.Sprintf(Templates.FollowResponse, target), "あなたから @" + target + " へのフォローが完了"},
+		{fmt.Sprintf(Templates.FollowResponseAlready, target), "あなたから @" + target + " へのフォローは既に完了"},
+		{BuildImageGenerationReplyPrompt(image), image},
+	} {
+		if !strings.Contains(tc.prompt, tc.want) || strings.Contains(tc.prompt, character) || strings.Contains(tc.prompt, "%!") {
+			t.Errorf("unexpected action reply input: %q", tc.prompt)
+		}
+	}
+}
+
+func TestFactPromptsPreserveInputAndTarget(t *testing.T) {
+	const author = "user@example.com"
+	const authorName = "投稿者"
+	const botUsername = "testbot"
+	const message = "私は天体観測が好きです"
+	facts := []model.Fact{{Target: author, TargetUserName: authorName, Key: "preference", Value: message}}
+	for _, tc := range []struct {
+		name   string
+		prompt string
+		want   []string
+	}{
+		{"extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, false), []string{authorName, author, message}},
+		{"trusted extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, true), []string{authorName, author, message, botUsername}},
+		{"query", BuildFactQueryPrompt(authorName, author, message), []string{authorName, author, message, "target_candidates", "keys"}},
+		{"summary extraction", BuildSummaryFactExtractionPrompt(message, author), []string{author, message}},
+		{"URL extraction", BuildURLContentFactExtractionPrompt(message), []string{message, model.GeneralTarget, "target_username"}},
+		{"archive", BuildFactArchivingPrompt(facts), []string{author, authorName, "preference", message}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, want := range tc.want {
+				if !strings.Contains(tc.prompt, want) {
+					t.Errorf("missing input %q", want)
+				}
+			}
+			if strings.Contains(tc.prompt, "%!") {
+				t.Errorf("invalid format in prompt: %q", tc.prompt)
+			}
+		})
+	}
+	if strings.Contains(BuildFactExtractionPrompt(authorName, author, message, botUsername, false), botUsername) {
+		t.Error("untrusted extraction contains trusted target instruction")
 	}
 }
 

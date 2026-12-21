@@ -25,7 +25,7 @@ func (s *FactService) ConsolidateBotFacts(ctx context.Context, target string, fa
 			continue
 		}
 		factsToReplace = append(factsToReplace, f)
-		fmt.Fprintf(&factList, "- [ID:%s] %s: %v (source: %s)\n", f.ComputeUniqueKey(), f.Key, f.Value, f.SourceType)
+		fmt.Fprintf(&factList, "- %s: %v (source: %s)\n", f.Key, f.Value, f.SourceType)
 	}
 
 	if len(factsToReplace) == 0 {

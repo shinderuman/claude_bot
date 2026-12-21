@@ -29,7 +29,7 @@ func runSummary(cfg *config.Config, client *llm.Client, newMessages, existingSum
 
 	messages := []model.Message{{Role: model.RoleUser, Content: summaryPrompt}}
 	ctx := context.Background()
-	summary := client.GenerateSummary(ctx, messages, existingSummary)
+	summary := client.GenerateSummary(ctx, messages)
 
 	if summary == "" {
 		return errors.New("エラー: 要約生成に失敗しました")
@@ -98,7 +98,6 @@ func runAutoPost(cfg *config.Config, client *llm.Client) error {
 	log.Printf("取得したファクト数: %d件", len(facts))
 	prompt := prompts.BuildAutoPostPrompt(facts)
 	if cfg.LLMProvider != config.LLMProviderOpenAI {
-		log.Printf("情報源: %s", facts[0].TargetUserName)
 		for _, f := range facts {
 			log.Printf("- %s: %v", f.Key, f.Value)
 		}

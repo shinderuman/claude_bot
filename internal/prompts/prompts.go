@@ -19,12 +19,13 @@ func BuildImageGenerationPrompt(userRequest string) string {
 	return fmt.Sprintf(Templates.ImageGeneration, userRequest)
 }
 
-func BuildImageGenerationReplyPrompt(userMessage, characterPrompt string) string {
-	return fmt.Sprintf(Templates.ImageGenerationReply, characterPrompt, userMessage)
+func BuildImageGenerationReplyPrompt(userMessage string) string {
+	return fmt.Sprintf(Templates.ImageGenerationReply, userMessage)
 }
 
-func BuildImageRequestDetectionPrompt(userMessage string) string {
-	return fmt.Sprintf(Templates.ImageRequestDetection, userMessage)
+func BuildActionReplySystemPrompt(characterPrompt string) string {
+	return Messages.System.Base + fmt.Sprintf(Messages.Instruction.CharacterConfig, characterPrompt) +
+		"\n実行結果をキャラクターの口調で正確に短く伝えてください。返信本文だけを出力してください。"
 }
 
 func BuildIntentClassificationPrompt(userMessage string, now time.Time, urlCandidates ...string) string {

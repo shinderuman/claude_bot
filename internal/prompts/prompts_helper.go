@@ -1,6 +1,12 @@
 package prompts
 
+import "math"
+
 const MinFactsRetentionRatio = 0.05
+
+func characterWeights(priority float64) (int, int) {
+	return int(math.Round(priority * 100)), int(math.Round((1 - priority) * 100))
+}
 
 func truncateFactsByPriority(facts string, priority float64, includeCharacterPrompt bool) string {
 	if !includeCharacterPrompt {

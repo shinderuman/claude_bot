@@ -44,9 +44,10 @@ func (b *Bot) handleImageGeneration(ctx context.Context, session *model.Session,
 		return false
 	}
 
-	replyPrompt := prompts.BuildImageGenerationReplyPrompt(imagePrompt, b.config.CharacterPrompt)
+	replyPrompt := prompts.BuildImageGenerationReplyPrompt(imagePrompt)
 	replyMessages := []model.Message{{Role: model.RoleUser, Content: replyPrompt}}
-	response := b.llmClient.GenerateText(ctx, replyMessages, "", b.config.MaxResponseTokens, nil, b.config.LLMTemperature, "画像への添え文生成")
+	systemPrompt := prompts.BuildActionReplySystemPrompt(b.config.CharacterPrompt)
+	response := b.llmClient.GenerateText(ctx, replyMessages, systemPrompt, b.config.MaxResponseTokens, nil, b.config.LLMTemperature, "画像への添え文生成")
 
 	if response == "" {
 		response = prompts.Messages.Success.ImageGeneration
