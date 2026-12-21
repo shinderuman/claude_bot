@@ -2,6 +2,7 @@ package llmtest
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -150,6 +151,15 @@ func TestRunOpenAIAutoPostUsesConfiguredFacts(t *testing.T) {
 		}
 		if req.URL.String() != siwc.OfficialAPIBaseURL+siwc.ResponsesPath || !strings.Contains(string(body), "saturn has rings") {
 			t.Errorf("unexpected generation request")
+		}
+		var request struct {
+			Instructions string `json:"instructions"`
+		}
+		if err := json.Unmarshal(body, &request); err != nil {
+			return nil, err
+		}
+		if !strings.Contains(request.Instructions, "投稿本文だけを出力してください") || strings.Contains(request.Instructions, "【応答バランス指示】") {
+			t.Errorf("unexpected auto-post instructions: %q", request.Instructions)
 		}
 		return &http.Response{
 			StatusCode: http.StatusOK,

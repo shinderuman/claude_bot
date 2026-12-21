@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"claude_bot/internal/config"
+	"claude_bot/internal/model"
 
 	"github.com/mattn/go-mastodon"
 )
@@ -50,6 +51,45 @@ func TestBuildSystemPromptPreservesConfiguredReplyConstraints(t *testing.T) {
 				t.Fatalf("reply constraints changed: %q", prompt)
 			}
 		})
+	}
+}
+
+func TestBuildAutoPostSystemPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		priority float64
+		maxChars int
+		balance  string
+		length   string
+	}{
+		{"default limit", 0.3, 480, "キャラクター性30%、事実情報70%", "130文字以内"},
+		{"smaller limit", 1, 100, "キャラクター性100%、事実情報0%", "100文字以内"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{CharacterPrompt: "CharacterPrompt", CharacterPriority: tc.priority, MaxPostChars: tc.maxChars}
+			prompt := BuildAutoPostSystemPrompt(cfg)
+			for _, want := range []string{Messages.System.Base, cfg.CharacterPrompt, tc.balance, tc.length, Messages.System.ReplyFormatting, "投稿本文だけを出力してください", "ハッシュタグは含めないでください", "メンション（@ユーザー名）は絶対に含めないでください"} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("missing instruction: %q", want)
+				}
+			}
+			for _, unwanted := range []string{"【応答バランス指示】", "【データベースの記憶候補】", "【過去の会話要約】"} {
+				if strings.Contains(prompt, unwanted) {
+					t.Errorf("unexpected conversation instruction: %q", unwanted)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildAutoPostPromptContainsSourceAndFacts(t *testing.T) {
+	facts := []model.Fact{
+		{TargetUserName: "記事", Key: "土星", Value: "環がある"},
+		{TargetUserName: "記事", Key: "火星", Value: "衛星がある"},
+	}
+	want := "【情報源】\n記事\n\n【内容】\n- 土星: 環がある\n- 火星: 衛星がある\n"
+	if got := BuildAutoPostPrompt(facts); got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
 	}
 }
 

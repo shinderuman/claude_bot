@@ -90,6 +90,12 @@ func (c *Client) GenerateSummary(ctx context.Context, messages []model.Message, 
 	return c.GenerateText(ctx, messages, systemPrompt, c.config.MaxSummaryTokens, nil, TemperatureSystem, "会話要約生成")
 }
 
+func (c *Client) GenerateAutoPost(ctx context.Context, prompt string) string {
+	systemPrompt := prompts.BuildAutoPostSystemPrompt(c.config)
+	messages := []model.Message{{Role: model.RoleUser, Content: prompt}}
+	return c.GenerateText(ctx, messages, systemPrompt, int64(c.config.MaxPostChars), nil, c.config.LLMTemperature, "自動投稿文生成")
+}
+
 func (c *Client) GenerateText(ctx context.Context, messages []model.Message, systemPrompt string, maxTokens int64, currentImages []model.Image, temperature float64, operation string) string {
 	content, err := c.generate(ctx, messages, systemPrompt, maxTokens, currentImages, temperature, operation, nil, nil)
 	if err != nil {

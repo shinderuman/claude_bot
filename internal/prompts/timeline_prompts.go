@@ -2,10 +2,12 @@ package prompts
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
 
+	"claude_bot/internal/config"
 	"claude_bot/internal/model"
 
 	"github.com/mattn/go-mastodon"
@@ -48,6 +50,16 @@ func BuildAutoPostPrompt(facts []model.Fact) string {
 	}
 
 	return fmt.Sprintf(Templates.AutoPost, source, factList.String())
+}
+
+func BuildAutoPostSystemPrompt(cfg *config.Config) string {
+	charWeight := int(math.Round(cfg.CharacterPriority * 100))
+	factWeight := int(math.Round((1 - cfg.CharacterPriority) * 100))
+	maxChars := autoPostMaxChars
+	if cfg.MaxPostChars > 0 {
+		maxChars = min(maxChars, cfg.MaxPostChars)
+	}
+	return Messages.System.Base + fmt.Sprintf(Templates.AutoPostSystem, cfg.CharacterPrompt, charWeight, factWeight, maxChars, Messages.System.ReplyFormatting)
 }
 
 func BuildDailySummaryPrompt(statuses []*mastodon.Status, targetDateStr, userRequest string, loc *time.Location) string {

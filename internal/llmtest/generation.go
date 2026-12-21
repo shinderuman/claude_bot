@@ -109,10 +109,9 @@ func runAutoPost(cfg *config.Config, client *llm.Client) error {
 		log.Println()
 	}
 
-	messages := []model.Message{{Role: model.RoleUser, Content: prompt}}
-	response, err := generateInCharacter(cfg, client, messages, int64(cfg.MaxPostChars), "自動投稿文生成")
-	if err != nil {
-		return err
+	response := client.GenerateAutoPost(context.Background(), prompt)
+	if response == "" {
+		return errEmptyReply
 	}
 
 	log.Println("自動投稿文生成完了")

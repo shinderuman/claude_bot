@@ -5,6 +5,7 @@ var Templates = struct {
 	URLContentFactExtraction string
 	SummaryFactExtraction    string
 	AutoPost                 string
+	AutoPostSystem           string
 	FactArchiving            struct {
 		InstructionGeneral string
 		InstructionUser    string
@@ -39,6 +40,7 @@ var Templates = struct {
 	URLContentFactExtraction: promptURLContentFactExtraction,
 	SummaryFactExtraction:    promptSummaryFactExtraction,
 	AutoPost:                 promptAutoPost,
+	AutoPostSystem:           promptAutoPostSystem,
 	FactArchiving: struct {
 		InstructionGeneral string
 		InstructionUser    string
