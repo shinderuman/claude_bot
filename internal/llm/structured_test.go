@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -220,6 +221,48 @@ func TestGenerateJSONRecoversPreviousResponseForms(t *testing.T) {
 			var got bytes.Buffer
 			if err := json.Compact(&got, result); err != nil || got.String() != tc.want {
 				t.Fatalf("result = %q, %v, want %q", result, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
+	first := model.Fact{Target: "__general__", TargetUserName: "example.com", Key: "knowledge", Value: "本文，句読点"}
+	second := model.Fact{Target: "__general__", TargetUserName: "example.com", Key: "news", Value: "二番目の事実"}
+	const firstJSON = `{"target":"__general__","target_username":"example.com","key":"knowledge","value":"本文，句読点"}`
+	const secondJSON = `{"target":"__general__","target_username":"example.com","key":"news","value":"二番目の事実"}`
+	for _, tc := range []struct {
+		name, input string
+		want        []model.Fact
+	}{
+		{"full-width separator", "[" + firstJSON + "，" + secondJSON + "]", []model.Fact{first, second}},
+		{"missing key quote", "[" + firstJSON + "," + strings.Replace(secondJSON, `"target"`, `target"`, 1) + "]", []model.Fact{first, second}},
+		{"extra opening quote and closing brace", "[" + firstJSON + ",\"" + secondJSON + ",{}}]", []model.Fact{first, second}},
+		{"category used as property", `[{"target":"mesugakiroid","target_username":"暁月ギガナ","attribute":"健康優良児"}]`,
+			[]model.Fact{{Target: "mesugakiroid", TargetUserName: "暁月ギガナ", Key: "attribute", Value: "健康優良児"}}},
+		{"ambiguous categories", `[{"target":"mesugakiroid","attribute":"健康優良児","preference":"紅茶"}]`, nil},
+		{"unknown category", `[{"target":"mesugakiroid","unknown":"健康優良児"}]`, nil},
+		{"unrelated fields with a category", `[{"date":"2023-07-15","location":"Tokyo","description":"New tech conference announced"}]`, nil},
+		{"nonstring category", `[{"target":"mesugakiroid","attribute":["健康優良児"]}]`, nil},
+		{"incomplete key and value", `[{"target":"mesugakiroid","key":"other","attribute":"健康優良児"}]`, nil},
+		{"valid key and value", `[{"target":"__general__","target_username":"example.com","key":"knowledge","value":"本文，句読点","attribute":"無関係"}]`, []model.Fact{first}},
+		{"empty response", "", nil},
+		{"incomplete array", "[", nil},
+		{"unrelated object", `{"events":[{"date":"2023-07-15","location":"Tokyo","description":"New tech conference announced"}]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &structuredProviderMock{textOnly: true, content: tc.input}
+			var got []model.Fact
+			err := structuredTestClient(p).GenerateExtractedFacts(t.Context(), nil, 1024, "ファクト抽出", &got)
+			if tc.want == nil {
+				if !errors.Is(err, provider.ErrInvalidStructuredOutput) || len(got) != 0 {
+					t.Fatalf("facts = %+v, error = %v, want invalid structured output", got, err)
+				}
+			} else if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("facts = %+v, error = %v, want %+v", got, err, tc.want)
+			}
+			if p.contentCalls != 1 || p.structuredCalls != 0 {
+				t.Fatalf("requests = %d text, %d structured", p.contentCalls, p.structuredCalls)
 			}
 		})
 	}

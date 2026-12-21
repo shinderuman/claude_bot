@@ -13,6 +13,7 @@ var (
 	reHexEscapes             = regexp.MustCompile(`\\x([0-9a-fA-F]{2})`)
 	reStringLiterals         = regexp.MustCompile(`"[^"\\]*(?:\\.[^"\\]*)*"`)
 	reUnquotedKeys           = regexp.MustCompile(`([,{]\s*)([a-zA-Z0-9_]+)\s*:`)
+	reMissingOpeningKeyQuote = regexp.MustCompile(`^(\{\s*)([a-zA-Z0-9_]+")\s*:`)
 	reJapaneseOpeningQuote   = regexp.MustCompile(`:\s*「`)
 	reJapaneseClosingQuote   = regexp.MustCompile(`」(\s*[\}\],])`)
 	reMissingCommaValueKey   = regexp.MustCompile(`("[^"]*")(\s*)("[a-zA-Z0-9_]+"\s*:)`)

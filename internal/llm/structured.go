@@ -98,18 +98,54 @@ func decodeExtractedFacts(schema *provider.StructuredSchema, content string, des
 	validation, item := *schema, *schema.Items
 	item.Required = nil
 	validation.Items = &item
-	var facts []model.Fact
-	if err := validation.Decode(content, &facts); err != nil {
+	var items []json.RawMessage
+	if err := validation.Decode(content, &items); err != nil {
 		return err
 	}
-	if len(facts) > 0 {
-		facts = slices.DeleteFunc(facts, func(fact model.Fact) bool { return !fact.HasKeyAndValue() })
-		if len(facts) == 0 {
-			return fmt.Errorf("%w: 有効なファクトがない", provider.ErrInvalidStructuredOutput)
+	facts := make([]model.Fact, 0, len(items))
+	for _, raw := range items {
+		var fact model.Fact
+		if err := json.Unmarshal(raw, &fact); err != nil {
+			return fmt.Errorf("%w: %w", provider.ErrInvalidStructuredOutput, err)
 		}
+		if !fact.HasKeyAndValue() {
+			fact.Key, fact.Value = extractFactCategory(raw, item.Properties)
+		}
+		if fact.HasKeyAndValue() {
+			facts = append(facts, fact)
+		}
+	}
+	if len(items) > 0 && len(facts) == 0 {
+		return fmt.Errorf("%w: 有効なファクトがない", provider.ErrInvalidStructuredOutput)
 	}
 	*destination = facts
 	return nil
+}
+
+func extractFactCategory(raw json.RawMessage, properties map[string]*provider.StructuredSchema) (string, string) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields["key"] != nil || fields["value"] != nil {
+		return "", ""
+	}
+	categories := []string{"preference", "attribute", "occupation", "location", "possession", "experience", "news", "release", "knowledge", "event", "product"}
+	var category string
+	for key := range fields {
+		if _, ok := properties[key]; ok {
+			continue
+		}
+		if category != "" || !slices.Contains(categories, key) {
+			return "", ""
+		}
+		category = key
+	}
+	if category == "" {
+		return "", ""
+	}
+	var value string
+	if json.Unmarshal(fields[category], &value) != nil {
+		return "", ""
+	}
+	return category, value
 }
 
 func normalizeSearchQuery(content string) string {
@@ -166,10 +202,7 @@ func repairJSONArray(content string) string {
 	repaired.WriteByte('[')
 	var item json.RawMessage
 	for {
-		rest = strings.TrimLeft(rest, jsonWhitespace)
-		if repaired.Len() > 1 {
-			rest = repairArrayObjectStart(rest)
-		}
+		rest = repairArrayObjectStart(strings.TrimLeft(rest, jsonWhitespace))
 		decoder := json.NewDecoder(strings.NewReader(rest))
 		if err := decoder.Decode(&item); err != nil {
 			if repaired.Len() > 1 && (err == io.EOF || err == io.ErrUnexpectedEOF) {
@@ -185,11 +218,15 @@ func repairJSONArray(content string) string {
 		}
 		repaired.Write(item)
 		rest = strings.TrimLeft(rest[decoder.InputOffset():], jsonWhitespace)
-		if rest == "" || rest == "]" {
+		if rest == "" || rest == "]" || rest == "}]" {
 			break
 		}
-		rest, ok = strings.CutPrefix(rest, ",")
-		if !ok {
+		switch {
+		case strings.HasPrefix(rest, ","):
+			rest = rest[1:]
+		case strings.HasPrefix(rest, "，"):
+			rest = rest[len("，"):]
+		default:
 			return ""
 		}
 	}
@@ -209,7 +246,7 @@ func repairArrayObjectStart(content string) string {
 			return "{" + content
 		}
 	}
-	return content
+	return reMissingOpeningKeyQuote.ReplaceAllString(content, `$1"$2:`)
 }
 
 func structuredOutputSchema(systemPrompt string) *provider.StructuredSchema {

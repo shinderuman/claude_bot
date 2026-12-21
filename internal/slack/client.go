@@ -13,9 +13,11 @@ import (
 )
 
 const (
-	maxBackoffDelay = 1 * time.Minute
-	maxTotalTimeout = 10 * time.Minute
-	initialBackoff  = 1 * time.Second
+	maxBackoffDelay      = 1 * time.Minute
+	maxTotalTimeout      = 10 * time.Minute
+	initialBackoff       = 1 * time.Second
+	maxSlackPostChars    = 4000
+	maxNotificationChars = maxSlackPostChars - 100
 )
 
 type Client struct {
@@ -64,11 +66,27 @@ func (c *Client) PostMessageToChannel(ctx context.Context, channelID, message st
 		message = fmt.Sprintf("[%s] %s", c.botUsername, message)
 	}
 
-	err := c.postMessageWithRetry(ctx, channelID, message)
+	err := c.postMessageWithRetry(ctx, channelID, truncateMessage(message))
 	if err != nil {
 		log.Printf("Slack通知失敗: %v", err)
 	}
 	return err
+}
+
+func truncateMessage(message string) string {
+	runes := []rune(message)
+	if len(runes) <= maxNotificationChars {
+		return message
+	}
+	const codeBlockSuffix = "…\n```"
+	suffix := "…"
+	if strings.HasSuffix(message, "\n```") {
+		prefix := string(runes[:maxNotificationChars-len([]rune(codeBlockSuffix))])
+		if strings.Contains(prefix, "\n```\n") {
+			suffix = codeBlockSuffix
+		}
+	}
+	return string(runes[:maxNotificationChars-len([]rune(suffix))]) + suffix
 }
 
 func (c *Client) postMessageWithRetry(ctx context.Context, channelID, message string) error {
