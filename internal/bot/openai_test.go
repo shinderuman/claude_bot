@@ -60,6 +60,7 @@ func TestNewBotStartsChatGPTPlanWithRemoteUsersAndFactCollectionEnabled(t *testi
 		t.Fatal(err)
 	}
 	defer bot.factStore.Close()
+	defer bot.scheduleStore.Close()
 	if bot.factCollector == nil {
 		t.Fatal("configured fact collector was not initialized")
 	}

@@ -57,6 +57,7 @@ func RunCommand(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer bot.scheduleStore.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := modelSource.Watch(ctx, cfg.LLMProvider, cfg.ModelID(), bot.llmClient.SetModelID); err != nil {

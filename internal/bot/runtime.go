@@ -62,7 +62,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	log.Println("Bot監視開始")
 
-	go b.startAutoPostLoop(ctx)
+	b.startAutoPostLoop(ctx)
 
 	b.consumeUserStream(ctx, events)
 	if err := ctx.Err(); err != nil {

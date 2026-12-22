@@ -39,6 +39,7 @@ type Bot struct {
 	config            *config.Config
 	history           *chat.History
 	factStore         *store.FactStore
+	scheduleStore     *store.ScheduleStore
 	llmClient         *llm.Client
 	mastodonClient    *mastodon.Client
 	slackClient       *slack.Client
@@ -73,6 +74,10 @@ func NewBot(cfg *config.Config) (*Bot, error) {
 	if err != nil {
 		return nil, err
 	}
+	scheduleStore, err := store.NewScheduleStore(cfg.RedisURL, cfg.BotUsername)
+	if err != nil {
+		return nil, fmt.Errorf("周期予約ストア初期化: %w", err)
+	}
 
 	dataDir, err := util.GetFilePath(".")
 	if err != nil {
@@ -94,6 +99,7 @@ func NewBot(cfg *config.Config) (*Bot, error) {
 		config:            cfg,
 		history:           history,
 		factStore:         factStore,
+		scheduleStore:     scheduleStore,
 		llmClient:         llmClient,
 		mastodonClient:    mastodonClient,
 		slackClient:       slackClient,
