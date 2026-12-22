@@ -240,7 +240,12 @@ func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
 		{"extra opening quote and closing brace", "[" + firstJSON + ",\"" + secondJSON + ",{}}]", []model.Fact{first, second}},
 		{"category used as property", `[{"target":"mesugakiroid","target_username":"暁月ギガナ","attribute":"健康優良児"}]`,
 			[]model.Fact{{Target: "mesugakiroid", TargetUserName: "暁月ギガナ", Key: "attribute", Value: "健康優良児"}}},
-		{"ambiguous categories", `[{"target":"mesugakiroid","attribute":"健康優良児","preference":"紅茶"}]`, nil},
+		{"multiple and repeated categories", `[{"target":"mesugakiroid","target_username":"暁月ギガナ","attribute":"健康優良児","preference":"紅茶","attribute":"負けず嫌い"}]`,
+			[]model.Fact{
+				{Target: "mesugakiroid", TargetUserName: "暁月ギガナ", Key: "attribute", Value: "健康優良児"},
+				{Target: "mesugakiroid", TargetUserName: "暁月ギガナ", Key: "preference", Value: "紅茶"},
+				{Target: "mesugakiroid", TargetUserName: "暁月ギガナ", Key: "attribute", Value: "負けず嫌い"},
+			}},
 		{"unknown category", `[{"target":"mesugakiroid","unknown":"健康優良児"}]`, nil},
 		{"unrelated fields with a category", `[{"date":"2023-07-15","location":"Tokyo","description":"New tech conference announced"}]`, nil},
 		{"nonstring category", `[{"target":"mesugakiroid","attribute":["健康優良児"]}]`, nil},
@@ -254,6 +259,40 @@ func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
 			p := &structuredProviderMock{textOnly: true, content: tc.input}
 			var got []model.Fact
 			err := structuredTestClient(p).GenerateExtractedFacts(t.Context(), nil, 1024, "ファクト抽出", &got)
+			if tc.want == nil {
+				if !errors.Is(err, provider.ErrInvalidStructuredOutput) || len(got) != 0 {
+					t.Fatalf("facts = %+v, error = %v, want invalid structured output", got, err)
+				}
+			} else if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("facts = %+v, error = %v, want %+v", got, err, tc.want)
+			}
+			if p.contentCalls != 1 || p.structuredCalls != 0 {
+				t.Fatalf("requests = %d text, %d structured", p.contentCalls, p.structuredCalls)
+			}
+		})
+	}
+}
+
+func TestGenerateJSONRepairsGroupedFacts(t *testing.T) {
+	first := model.Fact{Target: "testbot", TargetUserName: "メイド", Key: "attribute", Value: "生真面目"}
+	second := model.Fact{Target: "testbot", TargetUserName: "メイド", Key: "attribute", Value: "努力家"}
+	ordinary := model.Fact{Target: "other", Key: "preference", Value: "紅茶"}
+	const group = `{"target":"testbot","target_username":"メイド","facts":[{"key":"attribute","value":"生真面目"},{"key":"attribute","value":"努力家"}]}`
+	for _, tc := range []struct {
+		name, input string
+		want        []model.Fact
+	}{
+		{"grouped facts", "[" + group + "]", []model.Fact{first, second}},
+		{"mixed records", `[{"target":"other","key":"preference","value":"紅茶"},` + group + "]", []model.Fact{ordinary, first, second}},
+		{"incomplete child", `[{"target":"testbot","facts":[{"key":"attribute","value":"生真面目"},{"key":"attribute"}]}]`, nil},
+		{"conflicting target", `[{"target":"testbot","facts":[{"target":"other","key":"attribute","value":"生真面目"}]}]`, nil},
+		{"truncated group", `[{"target":"testbot","facts":[{"key":"attribute","value":"生真面目"},{"key":"attribute","value":"途中`, nil},
+		{"truncated consolidation", `[{"profile":"メイド","attribute":"生真面目","attribute":"努力家","occupation":"途中`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &structuredProviderMock{textOnly: true, content: tc.input}
+			var got []model.Fact
+			err := structuredTestClient(p).GenerateJSON(t.Context(), nil, prompts.Messages.System.FactExtraction, 2048, "ファクトアーカイブ", &got)
 			if tc.want == nil {
 				if !errors.Is(err, provider.ErrInvalidStructuredOutput) || len(got) != 0 {
 					t.Fatalf("facts = %+v, error = %v, want invalid structured output", got, err)

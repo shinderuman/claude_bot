@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,6 +69,11 @@ func decodeJSONResult(schema *provider.StructuredSchema, systemPrompt, content s
 		}
 		return schema.Decode(candidate, result)
 	}
+	if systemPrompt == prompts.Messages.System.FactExtraction {
+		if flattened := flattenFactGroups(content, schema.Items); flattened != content && decode(flattened) == nil {
+			return nil
+		}
+	}
 	err := decode(content)
 	if err == nil {
 		return nil
@@ -108,11 +114,10 @@ func decodeExtractedFacts(schema *provider.StructuredSchema, content string, des
 		if err := json.Unmarshal(raw, &fact); err != nil {
 			return fmt.Errorf("%w: %w", provider.ErrInvalidStructuredOutput, err)
 		}
-		if !fact.HasKeyAndValue() {
-			fact.Key, fact.Value = extractFactCategory(raw, item.Properties)
-		}
 		if fact.HasKeyAndValue() {
 			facts = append(facts, fact)
+		} else {
+			facts = append(facts, extractFactCategories(raw, fact, item.Properties)...)
 		}
 	}
 	if len(items) > 0 && len(facts) == 0 {
@@ -122,30 +127,109 @@ func decodeExtractedFacts(schema *provider.StructuredSchema, content string, des
 	return nil
 }
 
-func extractFactCategory(raw json.RawMessage, properties map[string]*provider.StructuredSchema) (string, string) {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields["key"] != nil || fields["value"] != nil {
-		return "", ""
+func extractFactCategories(raw json.RawMessage, fact model.Fact, properties map[string]*provider.StructuredSchema) []model.Fact {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil
 	}
 	categories := []string{"preference", "attribute", "occupation", "location", "possession", "experience", "news", "release", "knowledge", "event", "product"}
-	var category string
-	for key := range fields {
+	var facts []model.Fact
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || key == "key" || key == "value" {
+			return nil
+		}
+		var rawValue json.RawMessage
+		if err := decoder.Decode(&rawValue); err != nil {
+			return nil
+		}
 		if _, ok := properties[key]; ok {
 			continue
 		}
-		if category != "" || !slices.Contains(categories, key) {
-			return "", ""
+		if !slices.Contains(categories, key) {
+			return nil
 		}
-		category = key
+		var value string
+		if json.Unmarshal(rawValue, &value) != nil {
+			return nil
+		}
+		fact.Key, fact.Value = key, value
+		if fact.HasKeyAndValue() {
+			facts = append(facts, fact)
+		}
 	}
-	if category == "" {
-		return "", ""
+	return facts
+}
+
+func flattenFactGroups(content string, schema *provider.StructuredSchema) string {
+	var items []json.RawMessage
+	if json.Unmarshal([]byte(content), &items) != nil {
+		return content
 	}
-	var value string
-	if json.Unmarshal(fields[category], &value) != nil {
-		return "", ""
+	var facts []json.RawMessage
+	changed := false
+	for _, raw := range items {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			return content
+		}
+		if fields["facts"] == nil {
+			facts = append(facts, raw)
+			continue
+		}
+		group := flattenFactGroup(fields, schema)
+		if len(group) == 0 {
+			return content
+		}
+		facts = append(facts, group...)
+		changed = true
 	}
-	return category, value
+	if !changed {
+		return content
+	}
+	data, err := json.Marshal(facts)
+	if err != nil {
+		return content
+	}
+	return string(data)
+}
+
+func flattenFactGroup(fields map[string]json.RawMessage, schema *provider.StructuredSchema) []json.RawMessage {
+	var children []map[string]json.RawMessage
+	if json.Unmarshal(fields["facts"], &children) != nil {
+		return nil
+	}
+	delete(fields, "facts")
+	for key := range fields {
+		if key == "key" || key == "value" || schema.Properties[key] == nil {
+			return nil
+		}
+	}
+	var facts []json.RawMessage
+	for _, child := range children {
+		if child == nil {
+			return nil
+		}
+		for key := range child {
+			if schema.Properties[key] == nil {
+				return nil
+			}
+		}
+		for key, value := range fields {
+			if existing, ok := child[key]; ok && !bytes.Equal(existing, value) {
+				return nil
+			}
+			child[key] = value
+		}
+		data, err := json.Marshal(child)
+		var fact model.Fact
+		if err != nil || schema.Decode(string(data), &fact) != nil || !fact.HasKeyAndValue() {
+			return nil
+		}
+		facts = append(facts, data)
+	}
+	return facts
 }
 
 func normalizeSearchQuery(content string) string {

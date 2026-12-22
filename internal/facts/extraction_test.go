@@ -116,6 +116,31 @@ func TestURLFactExtractionSavesFactsFromRepairableJSON(t *testing.T) {
 	}
 }
 
+func TestPostFactExtractionSavesRepeatedCategories(t *testing.T) {
+	const target = "user@example.com"
+	mockFactLLMResponse(t, `[{"target":"user@example.com","target_username":"投稿者","attribute":"生真面目","preference":"紅茶","attribute":"努力家"}]`)
+	cfg := &config.Config{
+		LLMProvider: config.LLMProviderClaude, AnthropicBaseURL: "https://api.z.ai/api/anthropic",
+		AnthropicModel: "test-model", LLMMaxConcurrency: 1, MaxFactTokens: 1024,
+	}
+	client, err := llm.NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := store.NewMemoryFactStore()
+	service := NewFactService(cfg, store.NewFactStore(storage, ""), client, nil, nil, nil)
+	service.CollectPostFacts(t.Context(), "投稿本文", model.Fact{Author: target, AuthorUserName: "投稿者"})
+	got, err := storage.GetByTarget(t.Context(), target)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("stored facts = %+v, %v", got, err)
+	}
+	for i, want := range []struct{ key, value string }{{"attribute", "生真面目"}, {"preference", "紅茶"}, {"attribute", "努力家"}} {
+		if got[i].Key != want.key || got[i].Value != want.value || got[i].TargetUserName != "投稿者" || got[i].Author != target {
+			t.Fatalf("stored fact %d = %+v, want %+v", i, got[i], want)
+		}
+	}
+}
+
 func TestExtractAndSaveFactsFromURLContent_MetadataPropagation(t *testing.T) {
 	var capturedFacts []model.Fact
 	mockLLM := &MockLLMClient{

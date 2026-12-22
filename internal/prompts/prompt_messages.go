@@ -57,7 +57,8 @@ var Messages = struct {
 		CharacterConfig     string
 		SystemErrorFallback string
 	}{
-		CompactJSON:         `JSON配列のみを1行で出力してください。各項目には文字列のkeyとvalueを必ず含め、targetとtarget_usernameは個別の指示に従ってください。`,
+		CompactJSON: `JSON配列のみを1行で出力してください。1事実につき1オブジェクトとし、"key"にはカテゴリ名、"value"には事実の詳細を文字列で入れてください。targetとtarget_usernameは個別の指示に従ってください。
+例: [{"target":"対象","target_username":"表示名","key":"attribute","value":"事実1"},{"target":"対象","target_username":"表示名","key":"preference","value":"事実2"}]`,
 		CompactJSONObject:   `JSONオブジェクトのみを1行で出力してください。target_candidatesとkeysは文字列の配列です。`,
 		EmptyArray:          "抽出するものがない場合は空配列 [] を返してください。",
 		CharacterConfig:     "【キャラクター設定】\n%s\n",

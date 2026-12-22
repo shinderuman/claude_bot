@@ -161,6 +161,38 @@ func TestArchiveKeepsFactsWhenLaterBatchFails(t *testing.T) {
 	}
 }
 
+func TestArchiveSavesGroupedFacts(t *testing.T) {
+	const target = "user@example.com"
+	mockFactLLMResponse(t, `[{"target":"投稿者","target_username":"投稿者","facts":[{"key":"attribute","value":"生真面目"},{"key":"attribute","value":"努力家"}]}]`)
+	cfg := &config.Config{
+		LLMProvider: config.LLMProviderClaude, AnthropicBaseURL: "https://api.z.ai/api/anthropic",
+		AnthropicModel: "test-model", LLMMaxConcurrency: 1, MaxSummaryTokens: 2048,
+		BotUsername: "testbot",
+	}
+	client, err := llm.NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := model.Fact{Target: target, Key: "attribute", Value: "生真面目な努力家"}
+	storage := store.NewMemoryFactStore()
+	if err := storage.Add(t.Context(), original); err != nil {
+		t.Fatal(err)
+	}
+	service := NewFactService(cfg, store.NewFactStore(storage, ""), client, nil, nil, nil)
+	if err := service.archiveTargetFacts(t.Context(), target, []model.Fact{original}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := storage.GetByTarget(t.Context(), target)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("stored facts = %+v, %v", got, err)
+	}
+	for i, want := range []string{"生真面目", "努力家"} {
+		if got[i].Key != "attribute" || got[i].Value != want || got[i].TargetUserName != "投稿者" || got[i].Author != cfg.BotUsername || got[i].SourceType != model.SourceTypeArchive {
+			t.Fatalf("stored fact %d = %+v, want %q", i, got[i], want)
+		}
+	}
+}
+
 func TestFailedConsolidationStillAttemptsProfileAndArchive(t *testing.T) {
 	const target = "bot"
 	input := makeFacts(ArchiveFactThreshold, time.Now())
@@ -215,6 +247,7 @@ func TestFactReplacementWithTruncatedJSON(t *testing.T) {
 			{"missing closing bracket", summary, true},
 			{"cut off after comma", summary + `,`, true},
 			{"no complete fact", `[{"target":"user","key":"experience`, false},
+			{"truncated category object", `[{"profile":"メイド","attribute":"生真面目","attribute":"努力家","occupation":"途中`, false},
 			{"colon before truncated item", summary + `:{"target":"user","key":"experience`, true},
 		} {
 			t.Run(operation.name+"/"+tc.name, func(t *testing.T) {

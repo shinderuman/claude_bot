@@ -133,18 +133,20 @@ func TestFactPromptsPreserveInputAndTarget(t *testing.T) {
 	const authorName = "投稿者"
 	const botUsername = "testbot"
 	const message = "私は天体観測が好きです"
+	const factFormat = `"key":"attribute","value":"事実1"},{"target":"対象","target_username":"表示名","key":"preference","value":"事実2"}`
 	facts := []model.Fact{{Target: author, TargetUserName: authorName, Key: "preference", Value: message}}
 	for _, tc := range []struct {
 		name   string
 		prompt string
 		want   []string
 	}{
-		{"extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, false), []string{authorName, author, message}},
-		{"trusted extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, true), []string{authorName, author, message, botUsername}},
+		{"extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, false), []string{authorName, author, message, factFormat}},
+		{"trusted extraction", BuildFactExtractionPrompt(authorName, author, message, botUsername, true), []string{authorName, author, message, botUsername, factFormat}},
 		{"query", BuildFactQueryPrompt(authorName, author, message), []string{authorName, author, message, "target_candidates", "keys"}},
-		{"summary extraction", BuildSummaryFactExtractionPrompt(message, author), []string{author, message}},
-		{"URL extraction", BuildURLContentFactExtractionPrompt(message), []string{message, model.GeneralTarget, "target_username"}},
-		{"archive", BuildFactArchivingPrompt(facts), []string{author, authorName, "preference", message}},
+		{"summary extraction", BuildSummaryFactExtractionPrompt(message, author), []string{author, message, factFormat}},
+		{"URL extraction", BuildURLContentFactExtractionPrompt(message), []string{message, model.GeneralTarget, "target_username", factFormat}},
+		{"archive", BuildFactArchivingPrompt(facts), []string{author, authorName, "preference", message, factFormat}},
+		{"consolidation", BuildFactConsolidationPrompt(message, botUsername), []string{message, botUsername, factFormat}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, want := range tc.want {
