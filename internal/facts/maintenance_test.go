@@ -246,6 +246,7 @@ func TestFactReplacementWithTruncatedJSON(t *testing.T) {
 			{"cut off in key", summary + `,{"target":"user","author":"system","key":"experience`, true},
 			{"missing closing bracket", summary, true},
 			{"cut off after comma", summary + `,`, true},
+			{"metadata-only final item", summary + `,{"author":"System\",author_username:"}]`, true},
 			{"no complete fact", `[{"target":"user","key":"experience`, false},
 			{"truncated category object", `[{"profile":"メイド","attribute":"生真面目","attribute":"努力家","occupation":"途中`, false},
 			{"colon before truncated item", summary + `:{"target":"user","key":"experience`, true},
