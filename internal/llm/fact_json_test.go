@@ -51,6 +51,7 @@ func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
 	second := model.Fact{Target: "__general__", TargetUserName: "example.com", Key: "news", Value: "二番目の事実"}
 	const firstJSON = `{"target":"__general__","target_username":"example.com","key":"knowledge","value":"本文，句読点"}`
 	const secondJSON = `{"target":"__general__","target_username":"example.com","key":"news","value":"二番目の事実"}`
+	const emptyMarker = `{"key":"none","target":"codexdroid","target_username":"星凪エイル🔭","value":""}`
 	for _, tc := range []struct {
 		name, input string
 		want        []model.Fact
@@ -71,6 +72,18 @@ func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
 		{"nonstring category", `[{"target":"mesugakiroid","attribute":["健康優良児"]}]`, nil},
 		{"incomplete key and value", `[{"target":"mesugakiroid","key":"other","attribute":"健康優良児"}]`, nil},
 		{"valid key and value", `[{"target":"__general__","target_username":"example.com","key":"knowledge","value":"本文，句読点","attribute":"無関係"}]`, []model.Fact{first}},
+		{"empty fact marker", "[" + emptyMarker + "]", []model.Fact{}},
+		{"empty marker alongside a fact", "[" + emptyMarker + "," + firstJSON + "]", []model.Fact{first}},
+		{"empty marker alongside invalid item", "[" + emptyMarker + `,{"key":"attribute"}]`, nil},
+		{"none key without value", `[{"key":"none","target":"codexdroid"}]`, nil},
+		{"empty value with a different key", `[{"key":"attribute","value":""}]`, nil},
+		{"empty marker with unrelated content", `[{"key":"none","value":"","attribute":"生真面目"}]`, nil},
+		{"null display name", `[{"target":"ご主人様","target_username":null,"key":"preference","value":"サッカーが好き"}]`,
+			[]model.Fact{{Target: "ご主人様", Key: "preference", Value: "サッカーが好き"}}},
+		{"null display name with repeated categories", `[{"target":"user@example.com","target_username":null,"attribute":"生真面目","attribute":"努力家"}]`,
+			[]model.Fact{{Target: "user@example.com", Key: "attribute", Value: "生真面目"}, {Target: "user@example.com", Key: "attribute", Value: "努力家"}}},
+		{"numeric display name", `[{"target":"user@example.com","target_username":123,"key":"preference","value":"紅茶"}]`, nil},
+		{"null fact value", `[{"target":"user@example.com","key":"preference","value":null}]`, nil},
 		{"empty response", "", nil},
 		{"incomplete array", "[", nil},
 		{"string containing incomplete JSON and explanation", `"[{\"key\":\"experience\",\"value\":\"Javaの経験を抽出しました。以下がその結果です。[]"`, nil},
@@ -84,7 +97,7 @@ func TestGenerateExtractedFactsRepairsLoggedResponses(t *testing.T) {
 				if !errors.Is(err, provider.ErrInvalidStructuredOutput) || len(got) != 0 {
 					t.Fatalf("facts = %+v, error = %v, want invalid structured output", got, err)
 				}
-			} else if err != nil || !slices.Equal(got, tc.want) {
+			} else if err != nil || got == nil || !slices.Equal(got, tc.want) {
 				t.Fatalf("facts = %+v, error = %v, want %+v", got, err, tc.want)
 			}
 			if p.contentCalls != 1 || p.structuredCalls != 0 {

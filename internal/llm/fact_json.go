@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,12 +47,16 @@ func decodeFactJSONResult(schema *provider.StructuredSchema, content string, res
 func decodeExtractedFacts(schema *provider.StructuredSchema, content string, destination *[]model.Fact) error {
 	validation, item := *schema, *schema.Items
 	item.Required = nil
+	item.Properties = maps.Clone(item.Properties)
+	// 表示名のnullはmodel.Factで空文字として扱う。
+	item.Properties["target_username"] = nil
 	validation.Items = &item
 	var items []json.RawMessage
 	if err := validation.Decode(content, &items); err != nil {
 		return err
 	}
 	facts := make([]model.Fact, 0, len(items))
+	emptyMarkers := 0
 	for _, raw := range items {
 		var fact model.Fact
 		if err := json.Unmarshal(raw, &fact); err != nil {
@@ -59,15 +64,33 @@ func decodeExtractedFacts(schema *provider.StructuredSchema, content string, des
 		}
 		if fact.HasKeyAndValue() {
 			facts = append(facts, fact)
+		} else if isEmptyFactMarker(raw, fact, item.Properties) {
+			emptyMarkers++
 		} else {
 			facts = append(facts, extractFactCategories(raw, fact, item.Properties)...)
 		}
 	}
-	if len(items) > 0 && len(facts) == 0 {
+	if len(items) > emptyMarkers && len(facts) == 0 {
 		return fmt.Errorf("%w: 有効なファクトがない", provider.ErrInvalidStructuredOutput)
 	}
 	*destination = facts
 	return nil
+}
+
+func isEmptyFactMarker(raw json.RawMessage, fact model.Fact, properties map[string]*provider.StructuredSchema) bool {
+	if fact.Key != "none" || fact.Value != "" {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || string(fields["value"]) != `""` {
+		return false
+	}
+	for key := range fields {
+		if _, ok := properties[key]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func extractFactCategories(raw json.RawMessage, fact model.Fact, properties map[string]*provider.StructuredSchema) []model.Fact {
